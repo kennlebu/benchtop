@@ -4,6 +4,22 @@
 
 ### Added
 
+- Share a site: "Share with a public URL" in the site menu, and
+  `benchtop share|unshare ID|DOMAIN` and `benchtop shares`. Benchtop runs
+  a Cloudflare quick tunnel (no account) and installs `cloudflared` the
+  first time. Caddy serves the site on the public host name with
+  `HTTPS=on`, so Laravel and Symfony make links that work for the visitor.
+- Dumps: a Dumps page, and `benchtop dumps on|off`. `dump()` and `dd()`
+  from Laravel and Symfony apps go to the dashboard, grouped by request.
+  Benchtop uses the dump server protocol of `symfony/var-dumper` 5.2 and
+  newer, so it adds no PHP code to the app. Sites with an older var-dumper
+  keep their dumps in the page.
+- The Laravel log of a site: "Laravel log" in the site menu, and
+  `benchtop logs laravel-<site id>`.
+- `benchtop mcp`: a Model Context Protocol server for AI coding tools. It
+  only reads: status, sites, the PHP and Node of a folder, logs, `.env`
+  lines and recent dumps.
+
 - `config.json` has a format `version`. Benchtop moves an older config to
   the current format and keeps the old file as `config.json.v<N>.bak`. It
   refuses a config from a newer Benchtop, so a save cannot drop fields.

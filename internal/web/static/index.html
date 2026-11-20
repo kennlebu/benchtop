@@ -169,6 +169,21 @@ dialog h3 { margin: 0 0 6px; font-size: 16px; }
 .logbar .live { color: var(--muted); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
 pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: calc(100vh - 190px); min-height: 300px; overflow: auto; font-size: 12px; margin: 0; white-space: pre-wrap; word-break: break-all; }
 
+/* A public URL under a shared site. */
+.share { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 0 21px; font-size: 13px; }
+.share a { font-family: "SF Mono", Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+
+/* Dumps: one block for each request, with its dumps in order. */
+.dgroup { margin-bottom: 12px; }
+.dhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+.dhead .path { font-weight: 600; overflow-wrap: anywhere; }
+.dhead .when { margin-left: auto; color: var(--muted); font-size: 12px; }
+.dump { padding: 8px 14px 10px; border-bottom: 1px solid var(--line); }
+.dump:last-child { border-bottom: none; }
+.dump .src { font-size: 12px; color: var(--muted); }
+.dump pre { margin: 6px 0 0; background: var(--code); border-radius: 8px; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 420px; overflow: auto; }
+.dump.err pre { background: var(--err-bg); color: var(--err-text); }
+
 .menu { position: fixed; z-index: 30; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--pop); padding: 5px; min-width: 200px; }
 .menu button { display: block; width: 100%; text-align: left; border: none; background: none; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
 .menu button:hover, .menu button:focus { background: var(--code); outline: none; }
@@ -215,6 +230,7 @@ pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: c
     <a href="#databases" data-view="databases">Databases <span class="count" id="nDB"></span></a>
     <a href="#mail" data-view="mail">Mail <span class="count" id="nMail"></span></a>
     <a href="#ftp" data-view="ftp">FTP <span class="count" id="nFTP"></span></a>
+    <a href="#dumps" data-view="dumps">Dumps <span class="count" id="nDumps"></span></a>
     <a href="#logs" data-view="logs">Logs</a>
     <a href="#settings" data-view="settings">Settings</a>
   </nav>
@@ -246,6 +262,17 @@ pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: c
     <section class="view" id="view-ftp">
       <div class="view-head"><h1>FTP users</h1><button class="btn primary" onclick="addFTPUser()">Add user</button></div>
       <div id="ftp"></div>
+    </section>
+
+    <section class="view" id="view-dumps">
+      <div class="view-head"><h1>Dumps</h1><div class="tools"><button class="btn" onclick="clearDumps()">Clear</button></div></div>
+      <div class="section">
+        <div class="switch-row">
+          <label class="switch"><input type="checkbox" id="dumpsOn" onchange="setDumps(this)"><span></span></label>
+          <div><h2>Catch dump() and dd()</h2><p style="margin:0" id="dumpsNote"></p></div>
+        </div>
+      </div>
+      <div id="dumps"></div>
     </section>
 
     <section class="view" id="view-logs">
@@ -489,6 +516,7 @@ function render(s) {
   renderDatabases();
   renderMail();
   renderSettings();
+  loadDumps();
 }
 
 const isExtra = (x) => x.kind === 'database' || x.kind === 'mail';
@@ -617,6 +645,7 @@ function renderSites() {
         <button class="icon" title="Show folder in Finder" aria-label="Show folder" onclick="openPath('finder', ${esc(JSON.stringify(s.root))})">${ICONS.folder}</button>
         <button class="icon" title="More" aria-label="More actions" onclick="siteMenu(event, '${esc(s.id)}')">${ICONS.more}</button>
       </div>
+      ${shareLine(s.id)}
     </div>`;
   }).join('')}</div>`;
 }
@@ -627,10 +656,62 @@ function siteMenu(ev, id) {
     ['Edit', () => editSite(id)],
     ['Open in ' + editorName(), () => openPath('editor', projectDir(s.root))],
     ['Open terminal here', () => openPath('terminal', projectDir(s.root))],
+    shareOf(id) ? ['Stop sharing', () => unshareSite(id)] : ['Share with a public URL…', () => shareSite(id)],
+    null,
     ['Access log', () => go('logs', 'site-' + id)],
+    ...(e.laravelLog ? [['Laravel log', () => go('logs', 'laravel-' + id)]] : []),
     // A parked site goes away with its folder, so it has no Delete.
     ...(s.parked ? [] : [null, ['Delete', () => deleteSite(id), 'danger-text']]),
   ]);
+}
+
+// ---------- Share ----------
+const shareOf = (id) => (state.shares || []).find(x => x.site === id);
+const sharing = new Set();
+
+function shareLine(id) {
+  if (sharing.has(id)) return `<div class="share muted">Asking Cloudflare for a public URL…</div>`;
+  const sh = shareOf(id);
+  if (!sh) return '';
+  if (!sh.url) return `<div class="share muted">Starting the public URL…</div>`;
+  return `<div class="share"><span class="muted">Public:</span><a href="${esc(sh.url)}" target="_blank">${esc(sh.url)}</a>
+    <button class="link" onclick="copyText(${esc(JSON.stringify(sh.url))}, 'URL copied')">Copy</button>
+    <button class="link" onclick="unshareSite('${esc(id)}')">Stop</button></div>`;
+}
+
+async function copyText(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { toast('Copy failed. Select the text and copy it.', 'err'); }
+}
+
+// waitFor checks the state each second until test() is true, for up to max seconds.
+async function waitFor(test, max) {
+  for (let i = 0; i < max; i++) {
+    if (state && test(state)) return true;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+async function shareSite(id) {
+  const s = state.sites.find(x => x.site.id === id).site;
+  if (!confirm(`Give ${s.domains[0]} a public URL?\n\nAnyone with the URL can open the site while it is shared. Cloudflare makes a new URL each time.`)) return;
+  sharing.add(id); renderSites();
+  await busy(null, async () => {
+    try {
+      if (!state.cloudflared.installed) {
+        toast('Installing cloudflared with Homebrew. This can take a minute.');
+        await api('POST', '/api/services/cloudflared/install');
+        await waitFor(st => st.cloudflared.installed || st.cloudflared.installError || !st.cloudflared.installing, 300);
+        if (!state.cloudflared.installed) throw Object.assign(new Error(state.cloudflared.installError || 'The cloudflared install failed. See the Homebrew log.'), {retry: () => go('logs', 'brew'), retryLabel: 'View output'});
+      }
+      const sh = await api('POST', `/api/sites/${encodeURIComponent(id)}/share`);
+      toast(`${s.domains[0]} is public at ${sh.url}`, '', [['Copy URL', () => copyText(sh.url, 'URL copied')]]);
+    } finally { sharing.delete(id); }
+  });
+}
+
+function unshareSite(id) {
+  busy(null, async () => { await api('DELETE', `/api/sites/${encodeURIComponent(id)}/share`); toast('The public URL is stopped'); });
 }
 
 const projectDir = (root) => root.endsWith('/public') ? root.slice(0, -7) : root;
@@ -1162,6 +1243,64 @@ function deleteFTPUser(user) {
   if (confirm(`Delete FTP user ${user}? The folder stays.`)) busy(null, () => api('DELETE', '/api/ftp/users/' + encodeURIComponent(user)));
 }
 
+// ---------- Dumps ----------
+let dumpList = [], dumpsLast = 0, dumpsLoading = false;
+
+async function loadDumps() {
+  const d = state.dumps;
+  if (d.last < dumpsLast || (d.count === 0 && dumpList.length)) { dumpList = []; dumpsLast = 0; }
+  if (d.last === dumpsLast || dumpsLoading) { renderDumps(); return; }
+  dumpsLoading = true;
+  try {
+    const r = await api('GET', '/api/dumps?after=' + dumpsLast);
+    dumpList = dumpList.concat(r.dumps).slice(-300);
+    if (dumpList.length) dumpsLast = dumpList[dumpList.length - 1].id;
+  } catch (e) {} finally { dumpsLoading = false; }
+  renderDumps();
+}
+
+function renderDumps() {
+  const d = state.dumps;
+  const unseen = d.count;
+  $('#nDumps').textContent = d.on ? (unseen ? unseen : 'on') : '';
+  if (document.activeElement !== $('#dumpsOn')) $('#dumpsOn').checked = d.on;
+  $('#dumpsNote').textContent = !d.on
+    ? 'When it is on, dump() and dd() in Laravel and Symfony apps show here, not in the page. Other PHP code is not changed.'
+    : d.error ? d.error
+    : `On. Dumps show here while this dashboard runs. When it does not run, they show in the page as usual.` +
+      (d.old && d.old.length ? ` ${andList(d.old)} ${plural(d.old.length, 'uses', 'use')} symfony/var-dumper older than 5.2, so ${plural(d.old.length, 'its', 'their')} dumps stay in the page.` : '');
+  if (currentView() !== 'dumps') return;
+  if (!dumpList.length) {
+    $('#dumps').innerHTML = `<div class="list empty">${d.on ? 'No dumps yet. Call dump() in your app, then load the page.' : 'Dumps are off.'}</div>`;
+    return;
+  }
+  // Newest request first. The dumps of one request stay in order.
+  const groups = [];
+  for (const x of dumpList) {
+    const g = groups.length && groups[groups.length - 1].key === x.request ? groups[groups.length - 1] : null;
+    if (g) g.items.push(x); else groups.push({key: x.request, items: [x]});
+  }
+  $('#dumps').innerHTML = groups.reverse().map(g => {
+    const f = g.items[0];
+    let path = f.url || '';
+    try { const u = new URL(f.url); path = u.pathname + u.search; } catch (e) {}
+    const when = f.time ? new Date(f.time * 1000).toLocaleTimeString() : '';
+    return `<div class="list dgroup"><div class="dhead">${f.method ? `<span class="badge">${esc(f.method)}</span>` : ''}<span class="path">${esc(path || 'Request')}</span><span class="muted">${esc(f.host || '')}</span><span class="when">${esc(when)}</span></div>
+      ${g.items.map(x => `<div class="dump${x.error ? ' err' : ''}">
+        ${x.file ? `<div class="src"><button class="link" title="${esc(x.file)}" onclick="openPath('editor', ${esc(JSON.stringify(x.file))})">${esc(x.name || x.file.split('/').pop())}:${x.line}</button></div>` : ''}
+        <pre>${esc(x.error || x.text)}</pre></div>`).join('')}</div>`;
+  }).join('');
+}
+
+function setDumps(input) {
+  const on = input.checked;
+  busy(input, async () => { await api('PUT', '/api/dumps', {on}); toast(on ? 'Dumps are on' : 'Dumps are off. dump() shows in the page again.'); });
+}
+
+function clearDumps() {
+  busy(null, async () => { await api('DELETE', '/api/dumps'); dumpList = []; dumpsLast = 0; renderDumps(); });
+}
+
 // ---------- Logs ----------
 let logSource = null, currentLog = null;
 
@@ -1169,7 +1308,10 @@ async function loadLogList(select) {
   const r = await api('GET', '/api/logs');
   const sel = $('#logSelect');
   const label = (n) => {
-    if (n.startsWith('site-')) { const e = state && state.sites.find(x => x.site.id === n.slice(5)); return (e ? e.site.domains[0] : n.slice(5)) + ' (access)'; }
+    const site = (id) => { const e = state && state.sites.find(x => x.site.id === id); return e ? e.site.domains[0] : id; };
+    if (n.startsWith('site-')) return site(n.slice(5)) + ' (access)';
+    if (n.startsWith('laravel-')) return site(n.slice(8)) + ' (Laravel)';
+    if (n.startsWith('share-')) return site(n.slice(6)) + ' (public URL)';
     const svc = state && state.services.find(x => x.id === n);
     if (svc && isExtra(svc)) return svc.name;
     return {caddy: 'Caddy', 'caddy-run': 'Caddy start output', ftp: 'FTP transfers', login: 'Start at login', dashboard: 'Dashboard', brew: 'Homebrew installs', pecl: 'PECL installs', dns: 'Wildcard domains'}[n] || n.replace('php-', 'PHP-FPM ');
@@ -1323,13 +1465,14 @@ const currentView = () => (location.hash || '#sites').slice(1);
 
 function route() {
   const view = (location.hash || '#sites').slice(1);
-  const known = ['sites', 'services', 'databases', 'mail', 'ftp', 'logs', 'settings'];
+  const known = ['sites', 'services', 'databases', 'mail', 'ftp', 'dumps', 'logs', 'settings'];
   const v = known.includes(view) ? view : 'sites';
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.view === v));
   closeMenu();
   if (v === 'logs') loadLogList(currentLog); else closeLog();
   if (v === 'databases' && state) { for (const id in dbCache) delete dbCache[id]; renderDatabases(); }
+  if (v === 'dumps' && state) renderDumps();
 }
 addEventListener('hashchange', route);
 

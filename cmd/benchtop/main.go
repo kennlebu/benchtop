@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/kennlebu/benchtop/internal/core"
+	"github.com/kennlebu/benchtop/internal/mcp"
 	"github.com/kennlebu/benchtop/internal/web"
 )
 
@@ -61,6 +62,11 @@ Usage:
   benchtop db root-password SERVICE    Tell Benchtop the root password
   benchtop db env SERVICE              Print .env lines for Laravel
   benchtop db shell SERVICE            Open the database client in the terminal
+  benchtop share ID|DOMAIN             Give a site a public URL (a Cloudflare quick tunnel)
+  benchtop unshare ID|DOMAIN           Stop the public URL of a site
+  benchtop shares                      List the sites that have a public URL
+  benchtop dumps on|off                Send dump() and dd() output to the dashboard
+  benchtop mcp                         Run the MCP server for AI tools (stdin and stdout, read-only)
   benchtop hosts                       Write site domains to /etc/hosts
   benchtop trust                       Trust the local HTTPS certificate
   benchtop logs NAME [-n 100]          Show a log (run "benchtop logs" for names)
@@ -230,6 +236,54 @@ func run(args []string) error {
 		return nil
 	case "db":
 		return cmdDB(m, rest)
+	case "share":
+		if len(rest) != 1 {
+			return errors.New("use: benchtop share ID|DOMAIN")
+		}
+		if !core.CloudflaredInstalled() {
+			fmt.Println("Installing cloudflared with Homebrew. The output is in: benchtop logs brew")
+			if err := m.Install("cloudflared"); err != nil {
+				return err
+			}
+			m.WaitInstalls()
+			if e := m.CloudflaredState().InstallError; e != "" {
+				return errors.New(e)
+			}
+		}
+		fmt.Println("Asking Cloudflare for a URL...")
+		sh, err := m.ShareSite(rest[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s is public at %s\nAnyone with the URL can open the site. Stop it with: benchtop unshare %s\n", sh.Site, sh.URL, sh.Site)
+		return nil
+	case "unshare":
+		if len(rest) != 1 {
+			return errors.New("use: benchtop unshare ID|DOMAIN")
+		}
+		return m.UnshareSite(rest[0])
+	case "shares":
+		list := m.Shares()
+		if len(list) == 0 {
+			fmt.Println("No site has a public URL. Add one with: benchtop share ID|DOMAIN")
+		}
+		for _, sh := range list {
+			fmt.Printf("%-24s %s\n", sh.Site, sh.URL)
+		}
+		return nil
+	case "dumps":
+		if len(rest) != 1 || (rest[0] != "on" && rest[0] != "off") {
+			return errors.New("use: benchtop dumps on|off")
+		}
+		if err := m.SetDumps(rest[0] == "on"); err != nil {
+			return err
+		}
+		if rest[0] == "on" {
+			fmt.Println("Dumps are on. The dashboard shows them on the Dumps page while it runs.")
+		}
+		return nil
+	case "mcp":
+		return mcp.Run(m, version)
 	case "hosts":
 		return m.SyncHosts()
 	case "trust":
@@ -504,6 +558,12 @@ func cmdUI(m *core.Manager, args []string) error {
 	go func() {
 		for range time.Tick(5 * time.Second) {
 			m.CheckParked()
+		}
+	}()
+	// Receive dump() output from PHP.
+	go func() {
+		if err := m.ServeDumps(); err != nil {
+			log.Printf("dumps: %v", err)
 		}
 	}()
 	// Learn which service versions Homebrew has, once a day.

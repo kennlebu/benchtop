@@ -72,6 +72,10 @@ type Config struct {
 	Parked []string `json:"parked,omitempty"`
 	// Services holds settings for databases and other extra services, by ID.
 	Services map[string]ServiceSettings `json:"services,omitempty"`
+	// Dumps sends dump() output from PHP to the dashboard.
+	Dumps bool `json:"dumps,omitempty"`
+	// DumpsPort is where the dashboard receives dumps. 0 means 9919.
+	DumpsPort int `json:"dumpsPort,omitempty"`
 }
 
 // ConfigVersion is the format of config.json that this build writes. When a

@@ -80,8 +80,11 @@ http {
 			include %s;
 			fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
 			fastcgi_param HTTPS $fastcgi_https;
-		}
 `, m.phpSocket(site.PHP), filepath.Join(s.etcDir(), "fastcgi_params"))
+			for _, kv := range m.dumpsEnv(cfg, site) {
+				fmt.Fprintf(&b, "\t\t\tfastcgi_param %s %s;\n", kv[0], kv[1])
+			}
+			b.WriteString("\t\t}\n")
 		} else {
 			b.WriteString("\t\tindex index.html index.htm;\n\t\tlocation / {\n\t\t\ttry_files $uri $uri/ =404;\n\t\t}\n")
 		}

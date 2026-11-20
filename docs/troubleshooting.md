@@ -85,3 +85,27 @@ use the `config.json.v<N>.bak` file in `~/.benchtop`.
 
 Pure-FTPd must run as root, so each start and stop of FTP asks for your
 password. Other services never ask.
+
+## Dumps still show in the page
+
+- The dashboard must run when the request runs.
+- The project needs `symfony/var-dumper` 5.2 or newer. The Dumps page names
+  the sites with an older version. Run `composer update symfony/var-dumper`,
+  then turn dumps off and on again.
+- Another program can hold port 9919. The Dumps page then shows an error.
+  Set another `dumpsPort` in `~/.benchtop/config.json`, then restart the
+  dashboard and turn dumps off and on again.
+
+## A dump shows "Benchtop could not read this dump"
+
+Benchtop reads a dump with the newest PHP that is installed and the
+`vendor/autoload.php` of the project. The project must have its `vendor`
+folder next to the file that called `dump()`.
+
+## The public URL does not open
+
+- Caddy must run. `benchtop logs share-<site id>` shows the cloudflared
+  output.
+- A quick tunnel can take some seconds to work after Benchtop shows the URL.
+- Links that use `APP_URL` go to the local domain. Use relative links or
+  `url()`, or set `APP_URL` to the public URL while you share.

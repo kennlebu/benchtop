@@ -79,26 +79,63 @@ func (m *Manager) renderCaddyfile(cfg Config) string {
 		if s.HTTPS {
 			b.WriteString("\ttls internal\n")
 		}
-		if s.Server == "nginx" {
-			// Nginx serves this site. Its Extra text goes to Nginx, not here.
-			fmt.Fprintf(&b, "\treverse_proxy 127.0.0.1:%d\n", m.servicePortOrDefault(&nginxService{}))
-		} else {
-			fmt.Fprintf(&b, "\troot * %q\n", s.Root)
-			b.WriteString("\tencode zstd gzip\n")
-			if s.PHP != "" {
-				fmt.Fprintf(&b, "\tphp_fastcgi unix/%s\n", m.phpSocket(s.PHP))
-			}
-			b.WriteString("\tfile_server\n")
+		m.writeSiteBody(&b, cfg, s, false)
+	}
+	// A shared site also answers on its public host name. The tunnel ends
+	// in Cloudflare with HTTPS, so PHP gets HTTPS=on: the app then makes
+	// https:// links to the public host.
+	for _, sh := range m.Shares() {
+		host := strings.TrimPrefix(sh.URL, "https://")
+		if host == "" {
+			continue
 		}
-		if extra := strings.TrimSpace(s.Extra); extra != "" && s.Server != "nginx" {
+		for _, s := range cfg.Sites {
+			if s.ID == sh.Site {
+				fmt.Fprintf(&b, "\n# share: %s\nhttp://%s {\n", s.ID, host)
+				m.writeSiteBody(&b, cfg, s, true)
+			}
+		}
+	}
+	return b.String()
+}
+
+// writeSiteBody writes the inside of a site block and its closing brace.
+func (m *Manager) writeSiteBody(b *strings.Builder, cfg Config, s Site, public bool) {
+	if s.Server == "nginx" {
+		// Nginx serves this site. Its Extra text goes to Nginx, not here.
+		fmt.Fprintf(b, "\treverse_proxy 127.0.0.1:%d", m.servicePortOrDefault(&nginxService{}))
+		if public {
+			// Nginx knows the site by its local domain.
+			fmt.Fprintf(b, " {\n\t\theader_up Host %s\n\t\theader_up X-Forwarded-Proto https\n\t}", strings.TrimPrefix(s.Domains[0], "*."))
+		}
+		b.WriteString("\n")
+	} else {
+		fmt.Fprintf(b, "\troot * %q\n", s.Root)
+		b.WriteString("\tencode zstd gzip\n")
+		if s.PHP != "" {
+			fmt.Fprintf(b, "\tphp_fastcgi unix/%s", m.phpSocket(s.PHP))
+			env := m.dumpsEnv(cfg, s)
+			if public {
+				env = append(env, [2]string{"HTTPS", "on"})
+			}
+			if len(env) > 0 {
+				b.WriteString(" {\n")
+				for _, kv := range env {
+					fmt.Fprintf(b, "\t\tenv %s %s\n", kv[0], kv[1])
+				}
+				b.WriteString("\t}")
+			}
+			b.WriteString("\n")
+		}
+		b.WriteString("\tfile_server\n")
+		if extra := strings.TrimSpace(s.Extra); extra != "" {
 			for _, line := range strings.Split(extra, "\n") {
 				b.WriteString("\t" + strings.TrimRight(line, " \t") + "\n")
 			}
 		}
-		fmt.Fprintf(&b, "\tlog {\n\t\toutput file %s {\n\t\t\troll_size 10mb\n\t\t\troll_keep 3\n\t\t}\n\t}\n}\n",
-			m.path("logs", "sites", s.ID+".log"))
 	}
-	return b.String()
+	fmt.Fprintf(b, "\tlog {\n\t\toutput file %s {\n\t\t\troll_size 10mb\n\t\t\troll_keep 3\n\t\t}\n\t}\n}\n",
+		m.path("logs", "sites", s.ID+".log"))
 }
 
 // validateCaddyfile checks a config with Caddy before we save it.

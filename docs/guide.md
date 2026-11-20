@@ -5,7 +5,8 @@
 - **Sites**: each site shows a status dot, its PHP version and badges
   (HTTPS, Subdomains, Parked, Nginx). A hint shows the likely cause of a
   404 or a 502, with a fix button. The "⋯" menu opens the project in your
-  editor or terminal, and shows the access log.
+  editor or terminal, shares the site with a public URL, and shows the
+  access log and the Laravel log.
 - **Services**: Caddy, each PHP version, Pure-FTPd, wildcard domains and
   Nginx. Start, stop and restart each one. The "⋯" menu opens the config
   files and the log. "Add a PHP version" installs another PHP.
@@ -14,7 +15,9 @@
   shell.
 - **Mail**: Mailpit catches the mail that your apps send.
 - **FTP**: virtual FTP users, each with a home folder.
-- **Logs**: live logs for Caddy, each site, each PHP version and each service.
+- **Dumps**: `dump()` and `dd()` output from your apps, for each request.
+- **Logs**: live logs for Caddy, each site (access and Laravel), each PHP
+  version and each service.
 - **Settings**: start at login, the editor and terminal apps, ports, the
   theme (System, Light, Dark or High contrast), tools, and backup.
 
@@ -134,6 +137,84 @@ an **Upgrade** button. Benchtop upgrades with Homebrew and restarts the
 service if it was running. A new build of the same version does not count.
 Settings has **Check for updates**.
 
+## Share a site
+
+**Share with a public URL** in the "⋯" menu of a site (or
+`benchtop share ID|DOMAIN`) gives the site a URL such as
+`https://quiet-river-1234.trycloudflare.com`. Use it to show your work to a
+client, or to test a webhook. Anyone with the URL can open the site, so stop
+it when you are done: **Stop** under the site, or `benchtop unshare ID|DOMAIN`.
+`benchtop shares` lists the shared sites.
+
+- Benchtop runs a Cloudflare quick tunnel (`cloudflared`). It needs no
+  Cloudflare account. The first share installs `cloudflared` with Homebrew.
+- The URL changes each time you share. "Stop all" stops all shares.
+- Caddy must run. The public URL also works for an HTTPS site.
+- Caddy serves the site on the public host name too, and PHP gets
+  `HTTPS=on` for it. Laravel and Symfony then make `https://` links to the
+  public host, with no change to the app. If `APP_URL` is used for a link,
+  the link goes to the local domain.
+- The log of a share is `share-<site id>` on the Logs page.
+
+## Dumps
+
+Turn on **Catch dump() and dd()** on the Dumps page, or run
+`benchtop dumps on`. The dumps of Laravel and Symfony apps then show on the
+Dumps page, not in the page or the JSON response. The page groups the dumps
+of one request, with the newest request first. Click the file name to open
+the file in your editor.
+
+- It works with `symfony/var-dumper` 5.2 or newer (Laravel 8.x with a recent
+  install, and Laravel 9 and newer). An older version keeps the dumps in the
+  page. The Dumps page names the sites with an older version.
+- PHP code that does not use var-dumper does not change.
+- The dashboard must run. When it does not run, dumps show in the page as
+  usual.
+- `dd()` stops the request, so the browser gets an empty page with status
+  500. The dump is on the Dumps page.
+- Dumps from the command line (`php artisan`, tests) stay in the terminal.
+- The dashboard keeps the newest 300 dumps in memory. **Clear** removes them.
+
+How it works: Caddy (or Nginx) gives PHP `VAR_DUMPER_FORMAT=server` and
+`VAR_DUMPER_SERVER=127.0.0.1:9919`. var-dumper then sends each dump to the
+dashboard, the same way as `php artisan dump-server`. A small PHP script
+reads each dump with the var-dumper of the project. Set `dumpsPort` in
+`config.json` to use another port.
+
+## The Laravel log
+
+A site with `storage/logs/laravel.log` (or a daily `laravel-<date>.log`) has
+**Laravel log** in its "⋯" menu. It opens the newest log file on the Logs
+page, live. On the command line: `benchtop logs laravel-<site id>`.
+
+## AI tools (MCP)
+
+`benchtop mcp` is a Model Context Protocol server. AI coding tools can use it
+to read the state of your local stack. It only reads: it cannot start, stop
+or change anything.
+
+| Tool | What it gives |
+| --- | --- |
+| `status` | Services, versions and state |
+| `sites` | Sites, folders, PHP versions, problems and public URLs |
+| `php_for_folder` | The PHP and Node versions for a project folder, and why |
+| `list_logs`, `read_log` | Log names, and the end of a log (also `laravel-<site id>`) |
+| `service_env` | The `.env` lines for a database or service |
+| `recent_dumps` | The newest `dump()` output (dumps on, dashboard running) |
+
+Add it to a tool that reads an MCP config file:
+
+```json
+{
+  "mcpServers": {
+    "benchtop": { "command": "benchtop", "args": ["mcp"] }
+  }
+}
+```
+
+With Claude Code: `claude mcp add benchtop -- benchtop mcp`. If the tool
+does not find `benchtop`, use the full path (`which benchtop`).
+
 ## Start at login
 
 Start at login is off by default. Turn it on in Settings and choose what
@@ -159,7 +240,7 @@ All data is in `~/.benchtop`. Set `BENCHTOP_HOME` to use another folder.
 | `php/<version>/php-fpm.conf` | Made once. You can edit it. |
 | `ftp/pureftpd.passwd` | FTP virtual users, managed with `pure-pw`. |
 | `services/<id>/` | Config and data for each database and service. |
-| `logs/` | Caddy, site, FTP, service, Homebrew, PECL, dashboard and login logs. |
+| `logs/` | Caddy, site, FTP, service, share, Homebrew, PECL, dashboard and login logs. |
 
 `config.json` has a format `version`. A newer Benchtop moves an older config
 to its format and keeps the old file as `config.json.v<N>.bak`.

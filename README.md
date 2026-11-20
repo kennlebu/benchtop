@@ -20,6 +20,11 @@ It is one Go binary with a command line and a web dashboard on
   PostgreSQL, MongoDB, Redis, Valkey, Memcached, Meilisearch, Typesense,
   SeaweedFS (S3) and Mailpit. Each card copies the Laravel `.env` lines.
 - **Wildcard domains** and subdomains, from a small DNS server in Benchtop.
+- **Share a site** with a public HTTPS URL, through a Cloudflare quick tunnel.
+- **Dumps**: `dump()` and `dd()` output from Laravel and Symfony apps on its
+  own page, for each request. The Laravel log of each site is live too.
+- **MCP server** (`benchtop mcp`), so AI coding tools can read the services,
+  sites, logs and dumps.
 - **Pure-FTPd** with virtual users.
 - **Updates**: a card shows when Homebrew has a newer version.
 - **Start at login**, off by default.

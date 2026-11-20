@@ -304,6 +304,7 @@ func (m *Manager) StopAll() error {
 	if _, running := m.ftpRunning(); running {
 		errs = append(errs, m.stopFTP())
 	}
+	errs = append(errs, m.stopAllShares()...)
 	return errors.Join(errs...)
 }
 
@@ -328,7 +329,11 @@ func (m *Manager) LogFiles() map[string]string {
 	}
 	for _, s := range m.Sites() {
 		files["site-"+s.ID] = m.path("logs", "sites", s.ID+".log")
+		if p := LaravelLog(s.Root); p != "" {
+			files["laravel-"+s.ID] = p
+		}
 	}
+	m.shareLogs(files)
 	return files
 }
 

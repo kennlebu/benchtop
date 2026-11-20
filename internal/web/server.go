@@ -161,6 +161,26 @@ func Handler(m *core.Manager) http.Handler {
 		}
 		return s.m.SuggestSite(in.Path)
 	}))
+	mux.HandleFunc("POST /api/sites/{id}/share", s.wrap(func(r *http.Request) (any, error) {
+		return s.m.ShareSite(r.PathValue("id"))
+	}))
+	mux.HandleFunc("DELETE /api/sites/{id}/share", s.wrap(func(r *http.Request) (any, error) {
+		return nil, s.m.UnshareSite(r.PathValue("id"))
+	}))
+	mux.HandleFunc("GET /api/dumps", s.wrap(func(r *http.Request) (any, error) {
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		return map[string]any{"dumps": s.m.Dumps(after)}, nil
+	}))
+	mux.HandleFunc("PUT /api/dumps", s.wrap(func(r *http.Request) (any, error) {
+		var in struct {
+			On bool `json:"on"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			return nil, err
+		}
+		return nil, s.m.SetDumps(in.On)
+	}))
+	mux.HandleFunc("DELETE /api/dumps", s.wrap(func(r *http.Request) (any, error) { s.m.ClearDumps(); return nil, nil }))
 	mux.HandleFunc("DELETE /api/sites/{id}", s.wrap(func(r *http.Request) (any, error) {
 		warnings, err := s.m.DeleteSite(r.PathValue("id"))
 		return map[string]any{"warnings": warnings}, err
@@ -284,7 +304,8 @@ func (s *server) state() map[string]any {
 	all := s.m.Sites()
 	sites := make([]map[string]any, 0, len(all))
 	for _, site := range all {
-		sites = append(sites, map[string]any{"site": site, "url": core.SiteURL(site), "hints": s.m.SiteHealth(site, running)})
+		sites = append(sites, map[string]any{"site": site, "url": core.SiteURL(site), "hints": s.m.SiteHealth(site, running),
+			"laravelLog": core.LaravelLog(site.Root) != ""})
 	}
 	editors, terminals := core.InstalledApps()
 	_, loginErr := os.Stat(core.LoginPlistPath())
@@ -310,6 +331,9 @@ func (s *server) state() map[string]any {
 		"started":        started,
 		"version":        Version,
 		"parked":         s.m.Parked(),
+		"shares":         s.m.Shares(),
+		"cloudflared":    s.m.CloudflaredState(),
+		"dumps":          s.m.DumpsState(),
 	}
 }
 

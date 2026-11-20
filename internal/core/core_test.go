@@ -470,3 +470,39 @@ func TestConfigVersion(t *testing.T) {
 		t.Fatal("a config from a newer build must not load")
 	}
 }
+
+// Dumps must skip a project with symfony/var-dumper older than 5.2: that
+// version writes the dumps to the PHP-FPM log, so they would be lost.
+func TestDumpsEnv(t *testing.T) {
+	m, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := func(varDumper string) string {
+		dir := t.TempDir()
+		if varDumper != "" {
+			vd := filepath.Join(dir, "vendor", "symfony", "var-dumper")
+			os.MkdirAll(vd, 0o755)
+			os.WriteFile(filepath.Join(vd, "VarDumper.php"), []byte(varDumper), 0o644)
+		}
+		return filepath.Join(dir, "public")
+	}
+	cfg := m.Config()
+	cfg.Dumps = true
+	cfg.Sites = []Site{
+		{ID: "new", Domains: []string{"new.test"}, Root: project(`case 'server' === $format:`), PHP: "8.3"},
+		{ID: "old", Domains: []string{"old.test"}, Root: project(`$dumper = new CliDumper();`), PHP: "7.4"},
+		{ID: "none", Domains: []string{"none.test"}, Root: project(""), PHP: "8.3"},
+	}
+	cf := m.renderCaddyfile(cfg)
+	if n := strings.Count(cf, "env VAR_DUMPER_SERVER 127.0.0.1:9919"); n != 2 {
+		t.Fatalf("want the dump variables for 2 sites, got %d:\n%s", n, cf)
+	}
+	if strings.Contains(cf[strings.Index(cf, "# site: old"):strings.Index(cf, "# site: none")], "VAR_DUMPER") {
+		t.Fatal("a site with an old var-dumper got the dump variables")
+	}
+	cfg.Dumps = false
+	if strings.Contains(m.renderCaddyfile(cfg), "VAR_DUMPER") {
+		t.Fatal("dumps are off, but the Caddyfile has the dump variables")
+	}
+}

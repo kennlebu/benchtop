@@ -68,9 +68,15 @@ func (m *Manager) Install(id string) error {
 		}
 		return m.installFormula(phpFormulaFor(key))
 	}
+	if id == cloudflaredFormula {
+		if CloudflaredInstalled() {
+			return nil
+		}
+		return m.installFormula(cloudflaredFormula)
+	}
 	s, ok := findExtra(id)
 	if !ok {
-		ids := []string{"php-<version>"}
+		ids := []string{"php-<version>", cloudflaredFormula}
 		for _, e := range extraServices() {
 			if e.Formula() != "" && !e.Installed() {
 				ids = append(ids, e.ID())

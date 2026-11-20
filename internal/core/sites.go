@@ -124,6 +124,11 @@ func (m *Manager) DeleteSite(idOrDomain string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, sh := range m.Shares() {
+		if _, ok := m.findSite(sh.Site); !ok {
+			m.stopShare(sh.Site)
+		}
+	}
 	return m.applySites(), nil
 }
 
