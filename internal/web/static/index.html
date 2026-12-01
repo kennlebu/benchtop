@@ -170,10 +170,14 @@ dialog form, dialog .body { padding: 18px 20px; }
 dialog h3 { margin: 0 0 6px; font-size: 16px; }
 .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
-.logbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
-.logbar select { max-width: 320px; }
-.logbar .live { color: var(--muted); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+.logbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.logbar select { max-width: 260px; }
+.logbar input { flex: 1; min-width: 150px; max-width: 260px; padding: 5px 9px; font-size: 13px; }
+.logbar .live { color: var(--muted); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
 pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: calc(100vh - 190px); min-height: 300px; overflow: auto; font-size: 12px; margin: 0; white-space: pre-wrap; word-break: break-all; }
+.log-err { color: var(--err-text); }
+.log-warn { color: var(--warn-text); }
+.log-ok { color: var(--ok); }
 
 /* A public URL under a shared site. */
 .share { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 0 21px; font-size: 13px; }
@@ -282,9 +286,10 @@ pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: c
     </section>
 
     <section class="view" id="view-logs">
-      <div class="view-head"><h1>Logs</h1></div>
+      <div class="view-head"><h1>Logs</h1><div class="tools"><button class="btn small" id="logPause" onclick="toggleLogPause()">Pause</button><button class="btn small" onclick="copyLog()">Copy</button><button class="btn small" onclick="clearLog()">Clear</button></div></div>
       <div class="logbar">
         <select id="logSelect" onchange="openLog(this.value)"></select>
+        <input type="text" id="logFilter" placeholder="Filter lines…" aria-label="Filter log lines" oninput="renderLog(false)">
         <span class="live"><span class="dot" id="logDot"></span><span id="logState">Not connected</span></span>
       </div>
       <pre class="log" id="logText"></pre>
@@ -1367,7 +1372,7 @@ function clearDumps() {
 }
 
 // ---------- Logs ----------
-let logSource = null, currentLog = null;
+let logSource = null, currentLog = null, logLines = [], logPending = [], logPaused = false;
 
 async function loadLogList(select) {
   const r = await api('GET', '/api/logs');
@@ -1387,22 +1392,102 @@ async function loadLogList(select) {
   openLog(sel.value);
 }
 
+function splitPrettyLines(text) {
+  if (!text) return [];
+  const lines = pretty(text).split('\n');
+  if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
+
+function formatLogLine(line) {
+  const safe = esc(line);
+  if (/\b(ERROR|CRITICAL|FATAL|ALERT|EMERGENCY)\b/.test(line) || /  5\d\d  /.test(line)) return `<span class="log-err">${safe}</span>`;
+  if (/\b(WARN|WARNING)\b/.test(line) || /  4\d\d  /.test(line)) return `<span class="log-warn">${safe}</span>`;
+  if (/  2\d\d  /.test(line)) return safe.replace(/(  )(2\d\d)(  )/, '$1<span class="log-ok">$2</span>$3');
+  return safe;
+}
+
+function filteredLogLines() {
+  const q = ($('#logFilter') && $('#logFilter').value || '').trim().toLowerCase();
+  return q ? logLines.filter(l => l.toLowerCase().includes(q)) : logLines;
+}
+
+function renderLog(forceEnd) {
+  const pre = $('#logText');
+  const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+  const lines = filteredLogLines();
+  pre.innerHTML = lines.map(formatLogLine).join('\n');
+  if (forceEnd || atEnd) pre.scrollTop = pre.scrollHeight;
+}
+
+function updateLogState(base) {
+  if (logPaused) {
+    $('#logDot').className = 'dot warn';
+    $('#logState').textContent = logPending.length ? `Paused (${logPending.length} new)` : 'Paused';
+    return;
+  }
+  if (base) {
+    $('#logDot').className = base === 'Live' ? 'dot ok' : 'dot';
+    $('#logState').textContent = base;
+  }
+}
+
+function toggleLogPause() {
+  logPaused = !logPaused;
+  $('#logPause').textContent = logPaused ? 'Resume' : 'Pause';
+  if (!logPaused && logPending.length) {
+    logLines = logLines.concat(logPending).slice(-2000);
+    logPending = [];
+    renderLog(true);
+  }
+  updateLogState('Live');
+}
+
+function copyLog() {
+  const text = filteredLogLines().join('\n');
+  if (!text) { toast('Nothing to copy'); return; }
+  copyText(text, 'Log copied');
+}
+
+async function clearLog() {
+  if (!currentLog) return;
+  if (!await confirmAction('Clear log', 'Empty this log file on disk?', {submit: 'Clear', danger: true})) return;
+  busy(null, async () => {
+    await api('DELETE', `/api/logs/${encodeURIComponent(currentLog)}`);
+    logLines = [];
+    logPending = [];
+    renderLog(true);
+    toast('Log cleared');
+  });
+}
+
 function openLog(name) {
   if (logSource) logSource.close();
   currentLog = name;
-  const pre = $('#logText');
-  pre.textContent = '';
+  logLines = [];
+  logPending = [];
+  logPaused = false;
+  $('#logPause').textContent = 'Pause';
+  $('#logText').textContent = '';
   logSource = new EventSource(`/api/logs/${encodeURIComponent(name)}/stream`);
-  const write = (text, reset) => {
-    const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
-    if (reset) pre.textContent = '';
-    pre.textContent += pretty(text);
-    if (atEnd || reset) pre.scrollTop = pre.scrollHeight;
-  };
-  logSource.addEventListener('reset', ev => { const t = JSON.parse(ev.data); write(t ? t + '\n' : '', true); });
-  logSource.addEventListener('append', ev => write(JSON.parse(ev.data), false));
-  logSource.onopen = () => { $('#logDot').className = 'dot ok'; $('#logState').textContent = 'Live'; };
-  logSource.onerror = () => { $('#logDot').className = 'dot'; $('#logState').textContent = 'Reconnecting…'; };
+  logSource.addEventListener('reset', ev => {
+    logLines = splitPrettyLines(JSON.parse(ev.data)).slice(-2000);
+    logPending = [];
+    renderLog(true);
+  });
+  logSource.addEventListener('append', ev => {
+    const incoming = splitPrettyLines(JSON.parse(ev.data));
+    if (!incoming.length) return;
+    if (logPaused) {
+      logPending = logPending.concat(incoming).slice(-2000);
+      updateLogState();
+      return;
+    }
+    logLines = logLines.concat(incoming).slice(-2000);
+    renderLog(false);
+  });
+  logSource.onopen = () => updateLogState('Live');
+  logSource.onerror = () => updateLogState('Reconnecting…');
 }
 
 // pretty turns Caddy JSON log lines into short lines. Other text stays as it is.

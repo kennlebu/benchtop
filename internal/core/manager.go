@@ -364,6 +364,18 @@ func (m *Manager) TailLog(name string, n int) (string, error) {
 	return lastLines(strings.TrimRight(string(buf), "\n"), n), nil
 }
 
+func (m *Manager) ClearLog(name string) error {
+	p, ok := m.LogFiles()[name]
+	if !ok {
+		return fmt.Errorf("unknown log %q", name)
+	}
+	err := os.Truncate(p, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // migrateLegacyHome moves ~/.devcenter (the name before v0.2) to the new
 // home. A symlink stays at the old path, so services that were started
 // before the move keep working until they restart.

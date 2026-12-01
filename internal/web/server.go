@@ -224,6 +224,9 @@ func Handler(m *core.Manager) http.Handler {
 		reply(w, map[string]any{"text": text}, err)
 	})
 	mux.HandleFunc("GET /api/logs/{name}/stream", s.logStream)
+	mux.HandleFunc("DELETE /api/logs/{name}", s.wrap(func(r *http.Request) (any, error) {
+		return nil, s.m.ClearLog(r.PathValue("name"))
+	}))
 
 	mux.HandleFunc("POST /api/pick-folder", s.wrap(func(r *http.Request) (any, error) {
 		out, err := exec.Command("/usr/bin/osascript", "-e",
