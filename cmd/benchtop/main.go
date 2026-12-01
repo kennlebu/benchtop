@@ -354,7 +354,7 @@ func reorder(args []string) []string {
 
 func valueFlag(f string) bool {
 	switch strings.TrimLeft(f, "-") {
-	case "php", "port", "n", "extra", "server":
+	case "php", "port", "n", "extra", "server", "proxy", "tld":
 		return true
 	}
 	return false
