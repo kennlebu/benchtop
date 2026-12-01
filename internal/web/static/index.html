@@ -165,6 +165,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appl
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body {
   margin: 0;
   overflow-x: clip;
@@ -237,17 +238,15 @@ nav a.active .count { color: var(--color-accent); }
 main { flex: 1; min-width: 0; padding: var(--space-5) var(--space-5) var(--space-12); }
 .view { display: none; }
 .view.active { display: block; }
-.view-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); min-height: 36px; }
+.view-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-4); min-height: 36px; }
 h1, h2, h3 {
   font-family: var(--font-display);
   font-weight: 600;
   letter-spacing: var(--tracking-display);
   color: var(--color-ink);
   text-wrap: balance;
-  overflow-wrap: break-word;
-  min-width: 0;
 }
-h1 { font-size: 22px; line-height: 1.1; margin: 0; }
+h1 { font-size: 22px; line-height: 1.1; margin: 0; flex: none; }
 h2 { font-size: 14px; line-height: 1.25; margin: 0 0 var(--space-1); }
 h3 { font-weight: 500; }
 
@@ -375,7 +374,7 @@ kbd {
 }
 #cmdDlg { max-width: 560px; }
 .cmd-head { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-rule); }
-.cmd-head input { border: none; background: transparent; padding: var(--space-1) 0; font-size: 15px; min-height: 28px; }
+.cmd-head input[type=text] { border: none; background: transparent; padding: var(--space-1) 0; font-size: 15px; min-height: 28px; }
 .cmd-head input:focus-visible { outline: none; }
 .cmd-list { max-height: 360px; overflow: auto; padding: var(--space-2); }
 .cmd-item {
@@ -485,6 +484,7 @@ input[type=text], input[type=password], input[type=number], select, textarea {
   background: var(--color-paper);
   color: var(--color-ink);
 }
+::placeholder { color: var(--color-muted); opacity: 1; }
 textarea { font-family: var(--font-mono); font-size: 12px; min-height: 76px; padding: var(--space-2) var(--space-3); }
 .row { display: flex; gap: var(--space-2); align-items: center; }
 .row > input { flex: 1; min-width: 0; }
@@ -564,6 +564,8 @@ pre.log {
 .menu { position: fixed; z-index: 30; background: var(--color-paper); border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); box-shadow: var(--shadow-pop); padding: var(--space-1); min-width: 210px; }
 .menu button { display: block; width: 100%; text-align: left; border: none; background: transparent; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); cursor: pointer; }
 .menu button:hover, .menu button:focus { background: var(--color-paper-3); outline: none; }
+.menu [role=menuitemradio] { padding-left: calc(var(--space-3) + 20px); position: relative; }
+.menu [aria-checked=true]::before { content: ""; position: absolute; left: var(--space-3); top: 50%; width: 12px; height: 12px; margin-top: -6px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.5 4.75 9 10 3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.5 4.75 9 10 3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
 .menu hr { border: none; border-top: 1px solid var(--color-rule); margin: var(--space-1) 0; }
 
 #toasts { position: fixed; right: var(--space-5); bottom: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); z-index: 50; max-width: min(520px, calc(100% - 32px)); }
@@ -619,7 +621,7 @@ pre.log {
       <div class="split">
         <div>
           <div class="sitebar" id="siteBar" hidden>
-            <input type="text" id="siteSearch" placeholder="Filter sites… (press /)" aria-label="Filter sites" oninput="renderSites()">
+            <input type="text" id="siteSearch" placeholder="Filter sites…" aria-label="Filter sites" oninput="renderSites()">
             <div class="seg" role="group" aria-label="Filter sites by type">
               <button type="button" class="active" data-sfilter="all" onclick="setSiteFilter('all')">All</button>
               <button type="button" data-sfilter="problems" onclick="setSiteFilter('problems')">Problems</button>
@@ -669,8 +671,8 @@ pre.log {
       <div class="view-head"><h1>Dumps</h1><div class="tools"><button class="btn" onclick="clearDumps()">Clear</button></div></div>
       <div class="section">
         <div class="switch-row">
-          <label class="switch"><input type="checkbox" id="dumpsOn" onchange="setDumps(this)"><span></span></label>
-          <div><h2>Catch dump() and dd()</h2><p style="margin:0" id="dumpsNote"></p></div>
+          <label class="switch"><input type="checkbox" id="dumpsOn" aria-labelledby="dumpsTitle" onchange="setDumps(this)"><span></span></label>
+          <div><h2 id="dumpsTitle">Catch dump() and dd()</h2><p style="margin:0" id="dumpsNote"></p></div>
         </div>
       </div>
       <div class="logbar" id="dumpBar" hidden>
@@ -683,7 +685,7 @@ pre.log {
     <section class="view" id="view-logs">
       <div class="view-head"><h1>Logs</h1><div class="tools"><button class="btn small" id="logPause" onclick="toggleLogPause()">Pause</button><button class="btn small" onclick="copyLog()">Copy</button><button class="btn small" onclick="clearLog()">Clear</button></div></div>
       <div class="logbar">
-        <select id="logSelect" onchange="openLog(this.value)"></select>
+        <select id="logSelect" aria-label="Log" onchange="openLog(this.value)"></select>
         <input type="text" id="logFilter" placeholder="Filter lines…" aria-label="Filter log lines" oninput="setHashParam('q', this.value); renderLog(false)">
         <span class="live"><span class="dot" id="logDot"></span><span id="logState">Not connected</span></span>
       </div>
@@ -695,8 +697,8 @@ pre.log {
 
       <div class="section">
         <div class="switch-row">
-          <label class="switch"><input type="checkbox" id="loginOn" onchange="saveSettings()"><span></span></label>
-          <div><h2>Start services when I log in</h2><p style="margin:0">Off by default. When it is off, nothing starts until you press Start.</p></div>
+          <label class="switch"><input type="checkbox" id="loginOn" aria-labelledby="loginTitle" onchange="saveSettings()"><span></span></label>
+          <div><h2 id="loginTitle">Start services when I log in</h2><p style="margin:0">Off by default. When it is off, nothing starts until you press Start.</p></div>
         </div>
         <div class="checks" id="loginChecks">
           <label class="check"><input type="checkbox" id="loginWeb" onchange="saveSettings()"> Caddy and the PHP versions that your sites use</label>
@@ -1087,11 +1089,8 @@ function quickPHPMenu(ev, id) {
     toast(`${r.site.domains[0]} now uses ${ver ? 'PHP ' + ver : 'static files'}`);
     warnings(r.warnings);
   });
-  const items = state.php.map(v => [
-    (s.php === v.key ? '✓ ' : '') + 'PHP ' + v.key,
-    () => setPHP(v.key),
-  ]);
-  items.push(null, [(s.php === '' ? '✓ ' : '') + 'None (static files)', () => setPHP('')]);
+  const items = state.php.map(v => ['PHP ' + v.key, () => setPHP(v.key), '', s.php === v.key]);
+  items.push(null, ['None (static files)', () => setPHP(''), '', s.php === '']);
   showMenu(ev.currentTarget, items);
 }
 
@@ -1122,7 +1121,7 @@ function renderSites() {
     return `${s.domains.join(' ')} ${s.root || ''} ${s.proxy || ''} ${s.php || ''}`.toLowerCase().includes(q);
   }).sort((a, b) => (pinnedSites.has(b.site.id) ? 1 : 0) - (pinnedSites.has(a.site.id) ? 1 : 0));
   if (!filtered.length) {
-    $('#sites').innerHTML = `<div class="list empty">No sites match this filter.</div>`;
+    $('#sites').innerHTML = `<div class="list empty">No sites match this filter.<br><br><button class="btn" onclick="$('#siteSearch').value=''; setSiteFilter('all')">Show all sites</button></div>`;
     return;
   }
   $('#sites').innerHTML = `<div class="list">${filtered.map(e => {
@@ -1131,7 +1130,7 @@ function renderSites() {
     const pin = pinnedSites.has(s.id);
     const kindControl = s.proxy
       ? `<span class="badge">Proxy</span>`
-      : `<button class="badge" title="Switch PHP version" onclick="quickPHPMenu(event, '${esc(s.id)}')">${s.php ? 'PHP ' + esc(s.php) : 'Static'}</button>`;
+      : `<button class="badge" title="Switch PHP version" aria-haspopup="menu" aria-expanded="false" onclick="quickPHPMenu(event, '${esc(s.id)}')">${s.php ? 'PHP ' + esc(s.php) : 'Static'}</button>`;
     return `<div class="item">
       <div class="item-main">
         <span class="dot ${siteDot(e)}"></span>
@@ -1145,7 +1144,7 @@ function renderSites() {
         <button class="icon pin${pin ? ' pinned' : ''} hide-sm" title="${pin ? 'Unpin site' : 'Pin to top'}" aria-label="${pin ? 'Unpin' : 'Pin'} ${esc(s.domains[0])}" onclick="togglePin('${esc(s.id)}')">${pin ? ICONS.pinned : ICONS.pin}</button>
         <a class="icon hide-sm" href="${esc(e.url)}" target="_blank" title="Open in browser" aria-label="Open ${esc(s.domains[0])} in browser">${ICONS.open}</a>
         ${s.root ? `<button class="icon" title="Show folder in Finder" aria-label="Show folder" onclick="openPath('finder', ${esc(JSON.stringify(s.root))})">${ICONS.folder}</button>` : ''}
-        <button class="icon" title="More" aria-label="More actions" onclick="siteMenu(event, '${esc(s.id)}')">${ICONS.more}</button>
+        <button class="icon" title="More" aria-label="More actions for ${esc(s.domains[0])}" aria-haspopup="menu" aria-expanded="false" onclick="siteMenu(event, '${esc(s.id)}')">${ICONS.more}</button>
       </div>
       ${shareLine(s.id)}
     </div>`;
@@ -2231,16 +2230,25 @@ async function pickFolder(input) {
 }
 
 let menuEl = null;
-function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
+if (matchMedia('(hover: hover)').matches) $('#siteSearch').placeholder = 'Filter sites… (press /)';
+let menuAnchor = null;
+function closeMenu() {
+  if (menuEl) { menuEl.remove(); menuEl = null; }
+  if (menuAnchor) { menuAnchor.setAttribute('aria-expanded', 'false'); menuAnchor = null; }
+}
 function showMenu(anchor, items) {
   closeMenu();
+  menuAnchor = anchor;
+  anchor.setAttribute('aria-expanded', 'true');
   menuEl = document.createElement('div');
   menuEl.className = 'menu';
   menuEl.setAttribute('role', 'menu');
   for (const it of items) {
     if (!it) { menuEl.appendChild(document.createElement('hr')); continue; }
     const b = document.createElement('button');
-    b.textContent = it[0]; b.setAttribute('role', 'menuitem');
+    b.textContent = it[0];
+    if (it[3] === undefined) b.setAttribute('role', 'menuitem');
+    else { b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(!!it[3])); }
     if (it[2]) b.className = it[2];
     b.onclick = () => { closeMenu(); it[1](); };
     menuEl.appendChild(b);
@@ -2266,7 +2274,7 @@ document.addEventListener('keydown', ev => {
   }
   if (!menuEl) return;
   const btns = [...menuEl.querySelectorAll('button')], i = btns.indexOf(document.activeElement);
-  if (ev.key === 'Escape') closeMenu();
+  if (ev.key === 'Escape') { const a = menuAnchor; closeMenu(); if (a) a.focus(); }
   else if (ev.key === 'ArrowDown') { ev.preventDefault(); btns[(i + 1) % btns.length].focus(); }
   else if (ev.key === 'ArrowUp') { ev.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }
 });
