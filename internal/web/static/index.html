@@ -350,6 +350,20 @@ h3 { font-weight: 500; }
   padding: 2px var(--space-2);
   white-space: nowrap;
 }
+button.badge { cursor: pointer; }
+button.badge:hover { border-color: var(--color-accent); color: var(--color-accent); background: var(--color-accent-wash); }
+button.badge:active { transform: translateY(1px); }
+.pin.pinned { color: var(--color-accent); }
+.sitebar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-bottom: var(--space-3); }
+.sitebar input { flex: 1; min-width: 180px; }
+.sitebar .seg { margin-top: 0; }
+.skel-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-rule); }
+.skel-row:last-child { border-bottom: none; }
+.skel { height: 12px; border-radius: var(--radius-sm); background: var(--color-paper-3); }
+.skel-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.skel-lg { width: 42%; }
+.skel-sm { width: 24%; margin-top: var(--space-1); height: 10px; }
+.skel-pill { width: 56px; height: 22px; margin-left: auto; }
 .problem { font-size: 13px; }
 .problem.error { color: var(--color-err-text); }
 .problem.warn { color: var(--color-warn-text); }
@@ -566,8 +580,29 @@ pre.log {
     <section class="view" id="view-sites">
       <div class="view-head"><h1>Sites</h1><div class="tools"><button class="btn" onclick="parkFolder()">Park a folder</button><button class="btn primary" onclick="editSite()">Add site</button></div></div>
       <div class="split">
-        <div><div id="sites"></div><div id="parked"></div></div>
-        <aside class="rail" id="rail" aria-label="Services"></aside>
+        <div>
+          <div class="sitebar" id="siteBar" hidden>
+            <input type="text" id="siteSearch" placeholder="Filter sites… (press /)" aria-label="Filter sites" oninput="renderSites()">
+            <div class="seg" role="group" aria-label="Filter sites by type">
+              <button type="button" class="active" data-sfilter="all" onclick="setSiteFilter('all')">All</button>
+              <button type="button" data-sfilter="problems" onclick="setSiteFilter('problems')">Problems</button>
+              <button type="button" data-sfilter="parked" onclick="setSiteFilter('parked')">Parked</button>
+              <button type="button" data-sfilter="proxy" onclick="setSiteFilter('proxy')">Proxy</button>
+            </div>
+          </div>
+          <div id="sites">
+            <div class="list" aria-busy="true" aria-label="Loading sites">
+              <div class="skel-row"><span class="skel skel-dot"></span><div style="flex:1"><div class="skel skel-lg"></div><div class="skel skel-sm"></div></div><span class="skel skel-pill"></span></div>
+              <div class="skel-row"><span class="skel skel-dot"></span><div style="flex:1"><div class="skel skel-lg"></div><div class="skel skel-sm"></div></div><span class="skel skel-pill"></span></div>
+              <div class="skel-row"><span class="skel skel-dot"></span><div style="flex:1"><div class="skel skel-lg"></div><div class="skel skel-sm"></div></div><span class="skel skel-pill"></span></div>
+            </div>
+          </div>
+          <div id="parked"></div>
+        </div>
+        <aside class="rail" id="rail" aria-label="Services">
+          <div class="skel-row"><span class="skel skel-dot"></span><div class="skel skel-lg"></div><span class="skel skel-pill"></span></div>
+          <div class="skel-row"><span class="skel skel-dot"></span><div class="skel skel-lg"></div><span class="skel skel-pill"></span></div>
+        </aside>
       </div>
     </section>
 
@@ -793,9 +828,11 @@ pre.log {
 
 <script>
 const ICONS = {
-  open: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2.5h4.5V7M13.5 2.5 7 9M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7"/></svg>',
-  folder: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.75 4.25a1 1 0 0 1 1-1h3l1.5 1.5h6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z"/></svg>',
-  more: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg>',
+  open: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7 9M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7"/></svg>',
+  folder: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.75 4.25a1 1 0 0 1 1-1h3l1.5 1.5h6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z"/></svg>',
+  more: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg>',
+  pin: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.25 2.5h7.5v11L8 10.75 4.25 13.5z"/></svg>',
+  pinned: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.25 2.5h7.5v11L8 10.75 4.25 13.5z"/></svg>',
 };
 
 let state = null;
@@ -978,26 +1015,85 @@ async function unparkFolder(path) {
   busy(null, async () => { const res = await api('DELETE', '/api/parked', {path}); warnings(res.warnings); });
 }
 
+let siteFilter = 'all';
+let pinnedSites = new Set();
+try { pinnedSites = new Set(JSON.parse(localStorage.getItem('benchtop-pins') || '[]')); } catch (e) {}
+
+function togglePin(id) {
+  if (pinnedSites.has(id)) pinnedSites.delete(id); else pinnedSites.add(id);
+  try { localStorage.setItem('benchtop-pins', JSON.stringify([...pinnedSites])); } catch (e) {}
+  renderSites();
+}
+
+function setSiteFilter(f) {
+  siteFilter = f;
+  document.querySelectorAll('[data-sfilter]').forEach(b => b.classList.toggle('active', b.dataset.sfilter === f));
+  renderSites();
+}
+
+function quickPHPMenu(ev, id) {
+  const e = state.sites.find(x => x.site.id === id), s = e.site;
+  const setPHP = (ver) => busy(null, async () => {
+    const r = await api('POST', '/api/sites', {...s, php: ver});
+    toast(`${r.site.domains[0]} now uses ${ver ? 'PHP ' + ver : 'static files'}`);
+    warnings(r.warnings);
+  });
+  const items = state.php.map(v => [
+    (s.php === v.key ? '✓ ' : '') + 'PHP ' + v.key,
+    () => setPHP(v.key),
+  ]);
+  items.push(null, [(s.php === '' ? '✓ ' : '') + 'None (static files)', () => setPHP('')]);
+  showMenu(ev.currentTarget, items);
+}
+
+function toggleSiteHTTPS(id) {
+  const e = state.sites.find(x => x.site.id === id), s = e.site;
+  busy(null, async () => {
+    const r = await api('POST', '/api/sites', {...s, https: !s.https});
+    toast(`${r.site.domains[0]} is now on ${r.site.https ? 'HTTPS' : 'HTTP'}`);
+    warnings(r.warnings);
+  });
+}
+
 function renderSites() {
   renderParked();
-  if (!state.sites.length) {
+  const hasSites = state.sites.length > 0;
+  $('#siteBar').hidden = !hasSites;
+  if (!hasSites) {
     $('#sites').innerHTML = `<div class="list empty">No sites yet.<br><br><button class="btn primary" onclick="editSite()">Add site</button> <button class="btn" onclick="parkFolder()">Park a folder</button> <button class="btn" onclick="go('settings')">Import from FlyEnv</button></div>`;
     return;
   }
-  $('#sites').innerHTML = `<div class="list">${state.sites.map(e => {
+  const q = ($('#siteSearch') && $('#siteSearch').value || '').trim().toLowerCase();
+  const filtered = state.sites.filter(e => {
+    const s = e.site;
+    if (siteFilter === 'problems' && !(e.hints || []).length) return false;
+    if (siteFilter === 'parked' && !s.parked) return false;
+    if (siteFilter === 'proxy' && !s.proxy) return false;
+    if (!q) return true;
+    return `${s.domains.join(' ')} ${s.root || ''} ${s.proxy || ''} ${s.php || ''}`.toLowerCase().includes(q);
+  }).sort((a, b) => (pinnedSites.has(b.site.id) ? 1 : 0) - (pinnedSites.has(a.site.id) ? 1 : 0));
+  if (!filtered.length) {
+    $('#sites').innerHTML = `<div class="list empty">No sites match this filter.</div>`;
+    return;
+  }
+  $('#sites').innerHTML = `<div class="list">${filtered.map(e => {
     const s = e.site;
     const sub = s.proxy ? s.proxy : tilde(s.root);
-    const kindBadge = s.proxy ? 'Proxy' : s.php ? 'PHP ' + esc(s.php) : 'Static';
+    const pin = pinnedSites.has(s.id);
+    const kindControl = s.proxy
+      ? `<span class="badge">Proxy</span>`
+      : `<button class="badge" title="Switch PHP version" onclick="quickPHPMenu(event, '${esc(s.id)}')">${s.php ? 'PHP ' + esc(s.php) : 'Static'}</button>`;
     return `<div class="item">
       <div class="item-main">
         <span class="dot ${siteDot(e)}"></span>
         <div class="item-title" title="${esc(s.proxy || s.root)}">
-          <div class="name"><a href="${esc(e.url)}" target="_blank">${esc(s.domains[0])}</a>${s.https ? ' <span class="badge">HTTPS</span>' : ''}${s.subdomains && !s.parked ? ` <span class="badge" title="*.${esc(s.domains[0])} goes to this site too">Subdomains</span>` : ''}${s.domains.length > 1 ? ` <span class="badge" title="${esc(s.domains.slice(1).join(', '))}">+${s.domains.length - 1}</span>` : ''}</div>
+          <div class="name"><a href="${esc(e.url)}" target="_blank">${esc(s.domains[0])}</a>${s.https ? ` <button class="badge" title="Turn off HTTPS" onclick="toggleSiteHTTPS('${esc(s.id)}')">HTTPS</button>` : ''}${s.subdomains && !s.parked ? ` <span class="badge" title="*.${esc(s.domains[0])} goes to this site too">Subdomains</span>` : ''}${s.domains.length > 1 ? ` <span class="badge" title="${esc(s.domains.slice(1).join(', '))}">+${s.domains.length - 1}</span>` : ''}</div>
           ${(e.hints || []).length
             ? e.hints.map((h, i) => `<div class="problem ${h.level}">${esc(h.message)}${h.fix ? `<button class="link" onclick="applyFix(this, '${esc(s.id)}', ${i})">${esc(h.fix.label)}</button>` : ''}</div>`).join('')
             : `<div class="sub">${esc(sub)}</div>`}
         </div>
-        ${s.parked ? `<span class="badge" title="From the parked folder ${esc(s.parked)}">Parked</span>` : ''}${s.server === 'nginx' ? '<span class="badge">Nginx</span>' : ''}<span class="badge">${kindBadge}</span>
+        ${s.parked ? `<span class="badge" title="From the parked folder ${esc(s.parked)}">Parked</span>` : ''}${s.server === 'nginx' ? '<span class="badge">Nginx</span>' : ''}${kindControl}
+        <button class="icon pin${pin ? ' pinned' : ''} hide-sm" title="${pin ? 'Unpin site' : 'Pin to top'}" aria-label="${pin ? 'Unpin' : 'Pin'} ${esc(s.domains[0])}" onclick="togglePin('${esc(s.id)}')">${pin ? ICONS.pinned : ICONS.pin}</button>
         <a class="icon hide-sm" href="${esc(e.url)}" target="_blank" title="Open in browser" aria-label="Open ${esc(s.domains[0])} in browser">${ICONS.open}</a>
         ${s.root ? `<button class="icon" title="Show folder in Finder" aria-label="Show folder" onclick="openPath('finder', ${esc(JSON.stringify(s.root))})">${ICONS.folder}</button>` : ''}
         <button class="icon" title="More" aria-label="More actions" onclick="siteMenu(event, '${esc(s.id)}')">${ICONS.more}</button>
@@ -1011,6 +1107,8 @@ function siteMenu(ev, id) {
   const e = state.sites.find(x => x.site.id === id), s = e.site;
   showMenu(ev.currentTarget, [
     ['Edit', () => editSite(id)],
+    [s.https ? 'Turn off HTTPS' : 'Turn on HTTPS', () => toggleSiteHTTPS(id)],
+    [pinnedSites.has(id) ? 'Unpin' : 'Pin to top', () => togglePin(id)],
     ...(s.root ? [
       ['Open in ' + editorName(), () => openPath('editor', projectDir(s.root))],
       ['Open terminal here', () => openPath('terminal', projectDir(s.root))],
@@ -2050,8 +2148,13 @@ function showMenu(anchor, items) {
   menuEl.style.top = (r.bottom + 4 + h > innerHeight ? r.top - h - 4 : r.bottom + 4) + 'px';
   menuEl.querySelector('button').focus();
 }
-document.addEventListener('click', ev => { if (menuEl && !menuEl.contains(ev.target) && !ev.target.closest('.icon')) closeMenu(); });
+document.addEventListener('click', ev => { if (menuEl && !menuEl.contains(ev.target) && !ev.target.closest('.icon, button.badge')) closeMenu(); });
 document.addEventListener('keydown', ev => {
+  if (ev.key === '/' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) && !document.querySelector('dialog[open]') && currentView() === 'sites') {
+    const inp = $('#siteSearch');
+    if (inp && !$('#siteBar').hidden) { ev.preventDefault(); inp.focus(); inp.select(); }
+    return;
+  }
   if (!menuEl) return;
   const btns = [...menuEl.querySelectorAll('button')], i = btns.indexOf(document.activeElement);
   if (ev.key === 'Escape') closeMenu();
