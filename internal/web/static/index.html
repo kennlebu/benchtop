@@ -365,6 +365,7 @@ kbd {
   cursor: pointer;
 }
 .cmd-item:hover, .cmd-item.active { background: var(--color-console-2); }
+.cmd-item.active { box-shadow: inset 0 0 0 1px var(--color-console-rule); }
 .cmd-item .cmd-sub { font-size: 12px; color: var(--color-console-muted); }
 .cmd-empty { padding: var(--space-4) var(--space-3); color: var(--color-console-muted); }
 
@@ -859,8 +860,8 @@ pre.log.inline { height: auto; min-height: 0; max-height: 60vh; margin: var(--sp
 </dialog>
 
 <dialog id="cmdDlg" aria-label="Command palette">
-  <div class="cmd-head"><input type="text" id="cmdInput" placeholder="Jump to a site, service, view or action…" autocomplete="off" oninput="renderCmd()" onkeydown="cmdKey(event)"></div>
-  <div class="cmd-list" id="cmdList" role="listbox"></div>
+  <div class="cmd-head"><input type="text" id="cmdInput" placeholder="Jump to a site, service, view or action…" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="cmdList" aria-label="Command" oninput="cmdIdx = 0; renderCmd()" onkeydown="cmdKey(event)"></div>
+  <div class="cmd-list" id="cmdList" role="listbox" aria-label="Commands"></div>
 </dialog>
 
 <div id="toasts"></div>
@@ -2281,36 +2282,51 @@ let cmdItems = [], cmdIdx = 0;
 
 function allCommands() {
   const out = [];
-  const views = [['Sites', 'sites'], ['Services', 'services'], ['Databases', 'databases'], ['Mail', 'mail'], ['FTP users', 'ftp'], ['Dumps', 'dumps'], ['Logs', 'logs'], ['Settings', 'settings']];
+  const add = (group, label, sub, run, keys = '') => out.push({group, label, sub, run, keys});
+  const views = [['Sites', 'sites', 'domains'], ['Services', 'services', 'php caddy nginx'], ['Databases', 'databases', 'db mysql postgres sql'], ['Mail', 'mail', 'mailpit smtp inbox'],
+    ['FTP users', 'ftp', ''], ['Dumps', 'dumps', 'dd dump'], ['Logs', 'logs', 'errors'], ['Settings', 'settings', 'preferences theme ports']];
+  for (const [label, v, keys] of views) add('Views', `Go to ${label}`, '', () => go(v), keys);
+  add('Actions', 'Add site', '', () => { go('sites'); editSite(); }, 'new create');
+  add('Actions', 'Park a folder', '', () => { go('sites'); parkFolder(); });
+  add('Actions', 'Start all services', '', () => busy(null, actions['start-all']));
+  add('Actions', 'Stop all services', '', () => busy(null, actions['stop-all']));
+  add('Actions', 'Sync /etc/hosts', 'Asks for your password', () => busy(null, actions['hosts']));
+  add('Actions', 'Check for updates', '', () => busy(null, actions['updates']), 'upgrade brew');
   if (state) {
     for (const e of state.sites) {
       const s = e.site, d = s.domains[0];
-      out.push({label: `Open ${d}`, sub: 'Site', run: () => window.open(e.url, '_blank')});
+      add('Sites', `Open ${d}`, 'Browser', () => window.open(e.url, '_blank'));
       if (s.root) {
-        out.push({label: `Edit ${d} in ${editorName()}`, sub: 'Editor', run: () => openPath('editor', projectDir(s.root))});
-        out.push({label: `Terminal in ${d}`, sub: 'Terminal', run: () => openPath('terminal', projectDir(s.root))});
+        add('Sites', `Edit ${d}`, editorName(), () => openPath('editor', projectDir(s.root)), 'code editor');
+        add('Sites', `Terminal in ${d}`, 'Terminal', () => openPath('terminal', projectDir(s.root)), 'shell');
       }
-      out.push({label: `Access log: ${d}`, sub: 'Log', run: () => go('logs', 'site-' + s.id)});
-      if (e.laravelLog) out.push({label: `Laravel log: ${d}`, sub: 'Log', run: () => go('logs', 'laravel-' + s.id)});
+      add('Sites', `Access log: ${d}`, 'Log', () => go('logs', 'site-' + s.id));
+      if (e.laravelLog) add('Sites', `Laravel log: ${d}`, 'Log', () => go('logs', 'laravel-' + s.id));
     }
     for (const s of state.services.filter(x => x.installed)) {
-      const name = shortName(s);
+      const name = shortName(s), pw = s.admin ? 'Asks for your password' : '';
       if (s.running) {
-        out.push({label: `Stop ${name}`, sub: 'Service', run: () => svc(null, s.id, 'stop')});
-        out.push({label: `Restart ${name}`, sub: 'Service', run: () => svc(null, s.id, 'restart')});
+        add('Services', `Stop ${name}`, pw, () => svc(null, s.id, 'stop'));
+        add('Services', `Restart ${name}`, pw, () => svc(null, s.id, 'restart'));
       } else {
-        out.push({label: `Start ${name}`, sub: 'Service', run: () => svc(null, s.id, 'start')});
+        add('Services', `Start ${name}`, pw, () => svc(null, s.id, 'start'));
       }
     }
   }
-  for (const [label, v] of views) out.push({label: `Go to ${label}`, sub: 'View', run: () => go(v)});
-  out.push({label: 'Add site', sub: 'Action', run: () => { go('sites'); editSite(); }});
-  out.push({label: 'Park a folder', sub: 'Action', run: () => { go('sites'); parkFolder(); }});
-  out.push({label: 'Start all services', sub: 'Action', run: () => busy(null, actions['start-all'])});
-  out.push({label: 'Stop all services', sub: 'Action', run: () => busy(null, actions['stop-all'])});
-  out.push({label: 'Sync /etc/hosts', sub: 'Action', run: () => busy(null, actions['hosts'])});
-  out.push({label: 'Check for updates', sub: 'Action', run: () => busy(null, actions['updates'])});
   return out;
+}
+
+// cmdScore ranks a command for the query: every query word must start a
+// word of the label or its keywords. 0 means no match.
+function cmdScore(c, words) {
+  const label = c.label.toLowerCase();
+  const hay = (label + ' ' + c.keys + ' ' + c.sub).toLowerCase().split(/[\s:/()]+/);
+  let score = 0;
+  for (const w of words) {
+    if (!hay.some(h => h.startsWith(w))) return 0;
+    score += label.split(/[\s:/()]+/).some(h => h.startsWith(w)) ? 2 : 1;
+  }
+  return score + (label.startsWith(words[0]) ? 3 : 0);
 }
 
 function openCmd() {
@@ -2323,13 +2339,23 @@ function openCmd() {
 }
 
 function renderCmd() {
-  const q = ($('#cmdInput').value || '').trim().toLowerCase();
+  const words = ($('#cmdInput').value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   const all = allCommands();
-  cmdItems = q ? all.filter(c => `${c.label} ${c.sub}`.toLowerCase().includes(q)).slice(0, 24) : all.slice(0, 16);
+  cmdItems = words.length
+    ? all.map(c => [c, cmdScore(c, words)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 30).map(x => x[0])
+    : all;
   if (cmdIdx >= cmdItems.length) cmdIdx = 0;
+  let group = null;
   $('#cmdList').innerHTML = cmdItems.length
-    ? cmdItems.map((c, i) => `<button type="button" class="cmd-item${i === cmdIdx ? ' active' : ''}" role="option" onclick="runCmd(${i})"><span>${esc(c.label)}</span><span class="cmd-sub">${esc(c.sub)}</span></button>`).join('')
-    : '<div class="empty">No matching commands.</div>';
+    ? cmdItems.map((c, i) => {
+        const head = !words.length && c.group !== group ? `<div class="cmd-group" role="presentation">${esc(group = c.group)}</div>` : '';
+        return head + `<div id="cmd-${i}" class="cmd-item${i === cmdIdx ? ' active' : ''}" role="option" aria-selected="${i === cmdIdx}" onclick="runCmd(${i})"><span>${esc(c.label)}</span><span class="cmd-sub">${esc(c.sub)}</span></div>`;
+      }).join('')
+    : '<div class="cmd-empty">No matching commands.</div>';
+  const input = $('#cmdInput');
+  if (cmdItems.length) input.setAttribute('aria-activedescendant', 'cmd-' + cmdIdx); else input.removeAttribute('aria-activedescendant');
+  const active = $('#cmd-' + cmdIdx);
+  if (active) active.scrollIntoView({block: 'nearest'});
 }
 
 function runCmd(i) {
