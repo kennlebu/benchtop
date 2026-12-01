@@ -589,4 +589,20 @@ func TestShims(t *testing.T) {
 	}
 }
 
+func TestConnectionURL(t *testing.T) {
+	m, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	my := &mysqlService{key: "8.4", label: "8.4", formula: "mysql@8.4"}
+	if got := my.connectionURL(m, "app_db"); got != "mysql://root:@127.0.0.1:3306/app_db" {
+		t.Fatalf("unexpected mysql url: %s", got)
+	}
+	pg := &postgresService{key: "17", formula: "postgresql@17"}
+	if got := pg.connectionURL(m, ""); got != "postgres://postgres:@127.0.0.1:5432/postgres" {
+		t.Fatalf("unexpected postgres url: %s", got)
+	}
+}
+
+
 

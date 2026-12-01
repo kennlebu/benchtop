@@ -322,6 +322,7 @@ pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: c
         <div class="fields">
           <div><label class="field" for="editor">Editor</label><select id="editor" onchange="saveSettings()"></select></div>
           <div><label class="field" for="terminal">Terminal</label><select id="terminal" onchange="saveSettings()"></select></div>
+          <div><label class="field" for="dbApp">Database app</label><select id="dbApp" onchange="saveSettings()"></select></div>
         </div>
       </div>
 
@@ -1088,10 +1089,29 @@ function renderMail() {
   </div>`;
 }
 
+const dbAppName = () => state.settings.dbApp || ((state.apps.dbApps || [])[0] || 'database app');
+
+function openDBApp(id) {
+  const dbs = (dbCache[id] && dbCache[id].list) || [];
+  if (dbs.length === 1) {
+    busy(null, () => api('POST', `/api/db/${id}/open`, {database: dbs[0]}));
+    return;
+  }
+  if (dbs.length > 1) {
+    ask('Open in ' + dbAppName(), [{name: 'database', label: 'Database', options: [{value: '', label: 'Server (no database selected)'}, ...dbs.map(d => ({value: d, label: d}))]}], {submit: 'Open'})
+      .then(v => { if (v) busy(null, () => api('POST', `/api/db/${id}/open`, {database: v.database})); });
+    return;
+  }
+  busy(null, () => api('POST', `/api/db/${id}/open`, {}));
+}
+
 function extraMenu(ev, id) {
   const s = state.services.find(x => x.id === id);
   const items = (s.links || []).map(l => [l.label, () => window.open(l.url, '_blank')]);
-  if (isDB(s) && s.running) items.push(['New database', () => newDatabase(id)]);
+  if (isDB(s) && s.running) {
+    items.push(['Open in ' + dbAppName(), () => openDBApp(id)]);
+    items.push(['New database', () => newDatabase(id)]);
+  }
   items.push(['Copy .env lines', () => copyEnv(null, id)], null);
   if (isDB(s)) {
     items.push(['New user', () => newDBUser(id)]);
@@ -1573,6 +1593,7 @@ function renderSettings() {
   };
   fill($('#editor'), state.apps.editors, s.editor);
   fill($('#terminal'), state.apps.terminals, s.terminal);
+  fill($('#dbApp'), state.apps.dbApps || [], s.dbApp);
   if (!settingsDirty) {
     $('#httpPort').value = s.httpPort; $('#httpsPort').value = s.httpsPort; $('#ftpPort').value = s.ftpPort;
   }
@@ -1602,7 +1623,7 @@ function saveSettings(ev) {
   if (ev) ev.preventDefault();
   const body = {
     login: {enabled: $('#loginOn').checked, web: $('#loginWeb').checked, ui: $('#loginUI').checked, ftp: $('#loginFTP').checked, extras: $('#loginExtras').checked},
-    editor: $('#editor').value, terminal: $('#terminal').value,
+    editor: $('#editor').value, terminal: $('#terminal').value, dbApp: $('#dbApp').value,
     httpPort: +$('#httpPort').value, httpsPort: +$('#httpsPort').value, ftpPort: +$('#ftpPort').value,
   };
   const loginChanged = body.login.enabled !== state.settings.login.enabled;

@@ -13,6 +13,7 @@ import (
 var (
 	knownEditors   = []string{"Visual Studio Code", "Cursor", "Zed", "PhpStorm", "Sublime Text", "Nova", "BBEdit", "TextEdit"}
 	knownTerminals = []string{"iTerm", "Warp", "Ghostty", "WezTerm", "Terminal"}
+	knownDBApps    = []string{"TablePlus", "Sequel Ace", "Postico 2", "Postico", "DBeaver", "DataGrip"}
 )
 
 func appInstalled(name string) bool {
@@ -39,6 +40,26 @@ func InstalledApps() (editors, terminals []string) {
 		}
 	}
 	return editors, terminals
+}
+
+func InstalledDBApps() []string {
+	apps := []string{}
+	for _, a := range knownDBApps {
+		if appInstalled(a) {
+			apps = append(apps, a)
+		}
+	}
+	return apps
+}
+
+func (m *Manager) dbApp() string {
+	if a := m.Config().DBApp; a != "" {
+		return a
+	}
+	if apps := InstalledDBApps(); len(apps) > 0 {
+		return apps[0]
+	}
+	return ""
 }
 
 func (m *Manager) editorApp() string {

@@ -70,6 +70,7 @@ type Config struct {
 	// Editor and Terminal are macOS app names. Empty means detect.
 	Editor   string `json:"editor,omitempty"`
 	Terminal string `json:"terminal,omitempty"`
+	DBApp    string `json:"dbApp,omitempty"`
 	Sites    []Site `json:"sites"`
 	// Parked are folders of projects. Each project gets a site.
 	Parked []string `json:"parked,omitempty"`

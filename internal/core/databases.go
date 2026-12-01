@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 	"fmt"
+	"os/exec"
+	"strings"
 )
 
 func (m *Manager) database(id string) (databaseService, error) {
@@ -96,6 +98,32 @@ func (m *Manager) ServiceEnv(id string) (string, error) {
 		return "", fmt.Errorf("unknown service %q", id)
 	}
 	return s.env(m), nil
+}
+
+func (m *Manager) ConnectionURL(id, dbName string) (string, error) {
+	if dbName != "" && !dbNameRe.MatchString(dbName) {
+		return "", errors.New("the database name is not valid")
+	}
+	db, err := m.database(id)
+	if err != nil {
+		return "", err
+	}
+	return db.connectionURL(m, dbName), nil
+}
+
+func (m *Manager) OpenDBApp(id, dbName string) error {
+	u, err := m.ConnectionURL(id, dbName)
+	if err != nil {
+		return err
+	}
+	args := []string{u}
+	if app := m.dbApp(); app != "" {
+		args = []string{"-a", app, u}
+	}
+	if out, err := exec.Command("/usr/bin/open", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("open database app: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // FlyEnvData returns the FlyEnv data folder that a database service can

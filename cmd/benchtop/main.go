@@ -64,6 +64,7 @@ Usage:
   benchtop db root-password SERVICE    Tell Benchtop the root password
   benchtop db env SERVICE              Print .env lines for Laravel
   benchtop db shell SERVICE            Open the database client in the terminal
+  benchtop db open SERVICE [DB]        Open the database in TablePlus, Sequel Ace, Postico or DBeaver
   benchtop share ID|DOMAIN             Give a site a public URL (a Cloudflare quick tunnel)
   benchtop unshare ID|DOMAIN           Stop the public URL of a site
   benchtop shares                      List the sites that have a public URL
@@ -696,6 +697,12 @@ func cmdDB(m *core.Manager, args []string) error {
 		return err
 	case "shell":
 		return m.OpenShell(id)
+	case "open":
+		db := ""
+		if len(args) == 3 {
+			db = args[2]
+		}
+		return m.OpenDBApp(id, db)
 	}
 	return fmt.Errorf("unknown db command %q", sub)
 }

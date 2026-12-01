@@ -34,6 +34,7 @@ type Settings struct {
 	Login     LoginSettings `json:"login"`
 	Editor    string        `json:"editor"`
 	Terminal  string        `json:"terminal"`
+	DBApp     string        `json:"dbApp"`
 	HTTPPort  int           `json:"httpPort"`
 	HTTPSPort int           `json:"httpsPort"`
 	FTPPort   int           `json:"ftpPort"`
@@ -57,6 +58,7 @@ func (m *Manager) UpdateSettings(s Settings) ([]string, error) {
 		c.Login = s.Login
 		c.Editor = strings.TrimSpace(s.Editor)
 		c.Terminal = strings.TrimSpace(s.Terminal)
+		c.DBApp = strings.TrimSpace(s.DBApp)
 		c.HTTPPort, c.HTTPSPort, c.FTP.Port = s.HTTPPort, s.HTTPSPort, s.FTPPort
 		return nil
 	})

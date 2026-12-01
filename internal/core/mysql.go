@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,7 @@ type databaseService interface {
 	createUser(m *Manager, user, password, database string) error
 	setRootPassword(m *Manager, password string) error
 	shell(m *Manager) error
+	connectionURL(m *Manager, dbName string) string
 	// flyenvDataDir is the FlyEnv data folder for this version, or "".
 	flyenvDataDir() string
 }
@@ -338,6 +340,19 @@ func (s *mysqlService) links(m *Manager) []Link { return nil }
 func (s *mysqlService) env(m *Manager) string {
 	pw, _ := m.loadPassword(s.ID(), s.account(m))
 	return fmt.Sprintf("DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=%d\nDB_DATABASE=\nDB_USERNAME=root\nDB_PASSWORD=%s\n", m.servicePortOrDefault(s), pw)
+}
+
+func (s *mysqlService) connectionURL(m *Manager, dbName string) string {
+	pw, _ := m.loadPassword(s.ID(), s.account(m))
+	u := &url.URL{
+		Scheme: "mysql",
+		User:   url.UserPassword("root", pw),
+		Host:   fmt.Sprintf("127.0.0.1:%d", m.servicePortOrDefault(s)),
+	}
+	if dbName != "" {
+		u.Path = "/" + dbName
+	}
+	return u.String()
 }
 
 // extraOption turns off the MySQL X plugin, which MariaDB does not have.

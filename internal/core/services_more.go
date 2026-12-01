@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -192,4 +193,19 @@ func (s *postgresService) links(m *Manager) []Link { return nil }
 func (s *postgresService) env(m *Manager) string {
 	pw, _ := m.loadPassword(s.ID(), s.account(m))
 	return fmt.Sprintf("DB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_PORT=%d\nDB_DATABASE=\nDB_USERNAME=postgres\nDB_PASSWORD=%s\n", m.servicePortOrDefault(s), pw)
+}
+
+func (s *postgresService) connectionURL(m *Manager, dbName string) string {
+	pw, _ := m.loadPassword(s.ID(), s.account(m))
+	u := &url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword("postgres", pw),
+		Host:   fmt.Sprintf("127.0.0.1:%d", m.servicePortOrDefault(s)),
+	}
+	if dbName != "" {
+		u.Path = "/" + dbName
+	} else {
+		u.Path = "/postgres"
+	}
+	return u.String()
 }

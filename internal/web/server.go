@@ -154,6 +154,11 @@ func Handler(m *core.Manager) http.Handler {
 	mux.HandleFunc("POST /api/db/{id}/shell", s.wrap(func(r *http.Request) (any, error) {
 		return nil, s.m.OpenShell(r.PathValue("id"))
 	}))
+	mux.HandleFunc("POST /api/db/{id}/open", s.wrap(func(r *http.Request) (any, error) {
+		var in struct{ Database string }
+		json.NewDecoder(r.Body).Decode(&in)
+		return nil, s.m.OpenDBApp(r.PathValue("id"), in.Database)
+	}))
 
 	mux.HandleFunc("POST /api/sites", s.wrap(s.saveSite))
 	mux.HandleFunc("POST /api/suggest-site", s.wrap(func(r *http.Request) (any, error) {
@@ -328,11 +333,11 @@ func (s *server) state() map[string]any {
 		"phpInstalling": s.m.PHPInstalling(),
 		"ftpUsers":      users,
 		"settings": core.Settings{
-			Login: cfg.Login, Editor: cfg.Editor, Terminal: cfg.Terminal,
+			Login: cfg.Login, Editor: cfg.Editor, Terminal: cfg.Terminal, DBApp: cfg.DBApp,
 			HTTPPort: cfg.HTTPPort, HTTPSPort: cfg.HTTPSPort, FTPPort: cfg.FTP.Port,
 		},
 		"loginInstalled": loginErr == nil,
-		"apps":           map[string]any{"editors": editors, "terminals": terminals},
+		"apps":           map[string]any{"editors": editors, "terminals": terminals, "dbApps": core.InstalledDBApps()},
 		"caddyfile":      s.m.CaddyfilePath(),
 		"started":        started,
 		"version":        Version,
