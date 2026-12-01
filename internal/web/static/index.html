@@ -68,6 +68,8 @@ h2 { font-size: 14px; margin: 0 0 4px; }
 .btn { border: 1px solid var(--field); background: var(--panel); padding: 5px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
 .btn:hover { border-color: var(--text); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+:root[data-theme="dark"] .btn.danger { color: #12151b; }
 .btn.small { padding: 3px 9px; font-size: 13px; }
 .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
 .btn.ghost:hover { border-color: var(--field); color: var(--text); }
@@ -642,8 +644,8 @@ async function parkFolder() {
   busy(null, async () => { const res = await api('POST', '/api/parked', {path: r.path}); toast('Parked ' + r.path); warnings(res.warnings); });
 }
 
-function unparkFolder(path) {
-  if (!confirm(`Remove the parked folder ${path}? Its sites go away. Your files stay, and sites that you saved stay.`)) return;
+async function unparkFolder(path) {
+  if (!await confirmAction('Remove parked folder', `Remove ${tilde(path)}?\n\nIts parked sites go away. Your files stay, and sites that you saved stay.`, {submit: 'Remove', danger: true})) return;
   busy(null, async () => { const res = await api('DELETE', '/api/parked', {path}); warnings(res.warnings); });
 }
 
@@ -721,7 +723,7 @@ async function waitFor(test, max) {
 
 async function shareSite(id) {
   const s = state.sites.find(x => x.site.id === id).site;
-  if (!confirm(`Give ${s.domains[0]} a public URL?\n\nAnyone with the URL can open the site while it is shared. Cloudflare makes a new URL each time.`)) return;
+  if (!await confirmAction(`Share ${s.domains[0]}`, 'Anyone with the URL can open the site while it is shared. Cloudflare makes a new URL each time.', {submit: 'Share'})) return;
   sharing.add(id); renderSites();
   await busy(null, async () => {
     try {
@@ -859,9 +861,9 @@ async function saveSite(ev) {
   return false;
 }
 
-function deleteSite(id) {
+async function deleteSite(id) {
   const s = state.sites.find(x => x.site.id === id).site;
-  if (!confirm(`Delete ${s.domains[0]}? Your files stay.`)) return;
+  if (!await confirmAction(`Delete ${s.domains[0]}`, 'Your files stay on disk.', {submit: 'Delete', danger: true})) return;
   busy(null, async () => { const r = await api('DELETE', '/api/sites/' + encodeURIComponent(id)); warnings(r.warnings); });
 }
 
@@ -924,10 +926,10 @@ function installChip(s) {
 }
 
 // installNew asks before Homebrew installs a service. It asks for the version when there are more.
-function installNew(id) {
+async function installNew(id) {
   const s = state.services.find(x => x.id === id);
   if ((s.choices || []).length > 1) return installVersion(id);
-  if (confirm(`Install ${s.name} with Homebrew? This can take some minutes.`)) install(null, id);
+  if (await confirmAction(`Install ${s.name}`, 'Homebrew will download and install this service. This can take some minutes.', {submit: 'Install'})) install(null, id);
 }
 
 function phpPicker() {
@@ -1103,14 +1105,14 @@ function updateLine(s) {
   return `<br><span class="update">Update available: ${esc(s.update)}</span> <button class="link" onclick="upgrade(this,'${s.id}')">Upgrade</button>`;
 }
 
-function upgrade(btn, id) {
+async function upgrade(btn, id) {
   const s = state.services.find(x => x.id === id);
   const major = v => String(v || '').split('.')[0];
   const lines = [`Upgrade ${s.name} from ${s.version || 'the installed version'} to ${s.update} with Homebrew?`];
   if (s.kind === 'database' && major(s.version) !== major(s.update)) lines.push('This is a new major version. Back up your databases first.');
   if (s.running) lines.push(`Benchtop restarts ${s.name} after the upgrade.` + (s.admin ? ' The restart needs your password.' : ''));
   lines.push('Homebrew upgrades it for every program that uses it.');
-  if (!confirm(lines.join('\n\n'))) return;
+  if (!await confirmAction(`Upgrade ${s.name}`, lines.join('\n\n'), {submit: 'Upgrade'})) return;
   busy(btn, async () => { await api('POST', `/api/services/${id}/upgrade`); toast('Upgrading with Homebrew. This can take some minutes.', '', [['View output', () => go('logs', 'brew')]]); });
 }
 
@@ -1128,10 +1130,13 @@ async function copyEnv(btn, id) {
 
 // ask shows a small form and resolves with the values, or null.
 let askResolve = null;
-function ask(title, fields, {note = '', submit = 'OK'} = {}) {
+function ask(title, fields, {note = '', submit = 'OK', danger = false} = {}) {
   $('#askTitle').textContent = title;
   $('#askNote').textContent = note;
-  $('#askSubmit').textContent = submit;
+  $('#askNote').style.whiteSpace = 'pre-wrap';
+  const sub = $('#askSubmit');
+  sub.textContent = submit;
+  sub.className = 'btn ' + (danger ? 'danger' : 'primary');
   $('#askFields').innerHTML = fields.map((f, i) => `
     <label class="field" for="ask${i}">${esc(f.label)}</label>
     ${f.options
@@ -1143,6 +1148,9 @@ function ask(title, fields, {note = '', submit = 'OK'} = {}) {
     askResolve = res;
     $('#askDlg').addEventListener('close', () => { if (askResolve) { askResolve(null); askResolve = null; } }, {once: true});
   });
+}
+async function confirmAction(title, message, opts = {}) {
+  return (await ask(title, [], {note: message, ...opts})) !== null;
 }
 function submitAsk(ev) {
   ev.preventDefault();
@@ -1199,12 +1207,12 @@ async function changePort(id) {
   busy(null, async () => { await api('PUT', `/api/services/${id}/settings`, {port: +v.port}); toast('Port saved. Restart ' + s.name + ' to use it.'); });
 }
 
-function useFlyEnv(id, on) {
+async function useFlyEnv(id, on) {
   const s = state.services.find(x => x.id === id);
   const msg = on
-    ? `Use the FlyEnv data folder where it is?\n\n${s.flyenvData}\n\nBenchtop does not copy it. Do not run this database in FlyEnv at the same time.`
+    ? `${s.flyenvData}\n\nBenchtop does not copy it. Do not run this database in FlyEnv at the same time.`
     : 'Use the Benchtop data folder again? The FlyEnv data stays where it is.';
-  if (!confirm(msg)) return;
+  if (!await confirmAction(on ? 'Use FlyEnv data folder' : 'Use Benchtop data folder', msg, {submit: 'Switch'})) return;
   busy(null, async () => {
     if (s.running) await api('POST', `/api/services/${id}/stop`);
     await api('PUT', `/api/services/${id}/settings`, on ? {dataDir: s.flyenvData, source: 'flyenv'} : {dataDir: '', source: ''});
@@ -1289,13 +1297,15 @@ async function saveFTPUser(ev) {
   return false;
 }
 
-function ftpPassword(user) {
-  const pw = prompt('New password for ' + user);
-  if (pw) busy(null, async () => { await api('POST', `/api/ftp/users/${encodeURIComponent(user)}/password`, {password: pw}); toast('Password changed'); });
+async function ftpPassword(user) {
+  const v = await ask('Change FTP password', [{name: 'password', label: 'New password', type: 'password'}], {note: `User: ${user}`, submit: 'Save'});
+  if (v) busy(null, async () => { await api('POST', `/api/ftp/users/${encodeURIComponent(user)}/password`, {password: v.password}); toast('Password changed'); });
 }
 
-function deleteFTPUser(user) {
-  if (confirm(`Delete FTP user ${user}? The folder stays.`)) busy(null, () => api('DELETE', '/api/ftp/users/' + encodeURIComponent(user)));
+async function deleteFTPUser(user) {
+  if (await confirmAction(`Delete FTP user ${user}`, 'The folder stays on disk.', {submit: 'Delete', danger: true})) {
+    busy(null, () => api('DELETE', '/api/ftp/users/' + encodeURIComponent(user)));
+  }
 }
 
 // ---------- Dumps ----------
@@ -1562,8 +1572,8 @@ const actions = {
   'hosts': () => api('POST', '/api/hosts/sync').then(() => toast('/etc/hosts is up to date')),
   'updates': () => api('POST', '/api/updates/check').then(r => toast(r.updates ? `${r.updates === 1 ? '1 service has' : r.updates + ' services have'} an update. The Services and Databases pages list it.` : 'All services are up to date.')),
   'trust': () => api('POST', '/api/trust').then(() => toast('Certificate trusted. Restart your browser.')),
-  'import': () => {
-    if (!confirm('Import Caddy sites and FTP users from FlyEnv? Benchtop skips items that already exist.')) return;
+  'import': async () => {
+    if (!await confirmAction('Import from FlyEnv', 'Import Caddy sites and FTP users from FlyEnv? Benchtop skips items that already exist.', {submit: 'Import'})) return;
     return api('POST', '/api/import-flyenv').then(r => { $('#reportTitle').textContent = 'Import report'; $('#reportText').textContent = r.report.join('\n'); $('#reportDlg').showModal(); });
   },
 };
