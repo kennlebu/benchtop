@@ -190,7 +190,8 @@ pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: c
 .dhead .when { margin-left: auto; color: var(--muted); font-size: 12px; }
 .dump { padding: 8px 14px 10px; border-bottom: 1px solid var(--line); }
 .dump:last-child { border-bottom: none; }
-.dump .src { font-size: 12px; color: var(--muted); }
+.dump-bar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.dump-bar .spacer { flex: 1; }
 .dump pre { margin: 6px 0 0; background: var(--code); border-radius: 8px; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 420px; overflow: auto; }
 .dump.err pre { background: var(--err-bg); color: var(--err-text); }
 
@@ -281,6 +282,10 @@ pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: c
           <label class="switch"><input type="checkbox" id="dumpsOn" onchange="setDumps(this)"><span></span></label>
           <div><h2>Catch dump() and dd()</h2><p style="margin:0" id="dumpsNote"></p></div>
         </div>
+      </div>
+      <div class="logbar" id="dumpBar" hidden>
+        <select id="dumpHost" aria-label="Filter by site" onchange="renderDumps()"></select>
+        <input type="text" id="dumpFilter" placeholder="Filter dumps…" aria-label="Filter dumps" oninput="renderDumps()">
       </div>
       <div id="dumps"></div>
     </section>
@@ -1315,10 +1320,21 @@ async function deleteFTPUser(user) {
 
 // ---------- Dumps ----------
 let dumpList = [], dumpsLast = 0, dumpsLoading = false;
+const dumpExpanded = new Set();
+
+function toggleDump(id) {
+  if (dumpExpanded.has(id)) dumpExpanded.delete(id); else dumpExpanded.add(id);
+  renderDumps();
+}
+
+function copyDump(id) {
+  const x = dumpList.find(d => d.id === id);
+  if (x) copyText(x.error || x.text || '', 'Dump copied');
+}
 
 async function loadDumps() {
   const d = state.dumps;
-  if (d.last < dumpsLast || (d.count === 0 && dumpList.length)) { dumpList = []; dumpsLast = 0; }
+  if (d.last < dumpsLast || (d.count === 0 && dumpList.length)) { dumpList = []; dumpsLast = 0; dumpExpanded.clear(); }
   if (d.last === dumpsLast || dumpsLoading) { renderDumps(); return; }
   dumpsLoading = true;
   try {
@@ -1340,13 +1356,30 @@ function renderDumps() {
     : `On. Dumps show here while this dashboard runs. When it does not run, they show in the page as usual.` +
       (d.old && d.old.length ? ` ${andList(d.old)} ${plural(d.old.length, 'uses', 'use')} symfony/var-dumper older than 5.2, so ${plural(d.old.length, 'its', 'their')} dumps stay in the page.` : '');
   if (currentView() !== 'dumps') return;
+  $('#dumpBar').hidden = !dumpList.length;
   if (!dumpList.length) {
     $('#dumps').innerHTML = `<div class="list empty">${d.on ? 'No dumps yet. Call dump() in your app, then load the page.' : 'Dumps are off.'}</div>`;
     return;
   }
-  // Newest request first. The dumps of one request stay in order.
+  const hosts = [...new Set(dumpList.map(x => x.host).filter(Boolean))].sort();
+  const hostSel = $('#dumpHost');
+  const prevHost = hostSel.value;
+  hostSel.innerHTML = `<option value="">All sites</option>` + hosts.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
+  hostSel.value = hosts.includes(prevHost) ? prevHost : '';
+  const wantHost = hostSel.value;
+  const q = ($('#dumpFilter').value || '').trim().toLowerCase();
+  const filtered = dumpList.filter(x => {
+    if (wantHost && x.host !== wantHost) return false;
+    if (!q) return true;
+    const hay = `${x.url || ''} ${x.host || ''} ${x.file || ''} ${x.name || ''} ${x.error || x.text || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+  if (!filtered.length) {
+    $('#dumps').innerHTML = `<div class="list empty">No dumps match the filter.</div>`;
+    return;
+  }
   const groups = [];
-  for (const x of dumpList) {
+  for (const x of filtered) {
     const g = groups.length && groups[groups.length - 1].key === x.request ? groups[groups.length - 1] : null;
     if (g) g.items.push(x); else groups.push({key: x.request, items: [x]});
   }
@@ -1356,9 +1389,21 @@ function renderDumps() {
     try { const u = new URL(f.url); path = u.pathname + u.search; } catch (e) {}
     const when = f.time ? new Date(f.time * 1000).toLocaleTimeString() : '';
     return `<div class="list dgroup"><div class="dhead">${f.method ? `<span class="badge">${esc(f.method)}</span>` : ''}<span class="path">${esc(path || 'Request')}</span><span class="muted">${esc(f.host || '')}</span><span class="when">${esc(when)}</span></div>
-      ${g.items.map(x => `<div class="dump${x.error ? ' err' : ''}">
-        ${x.file ? `<div class="src"><button class="link" title="${esc(x.file)}" onclick="openPath('editor', ${esc(JSON.stringify(x.file))})">${esc(x.name || x.file.split('/').pop())}:${x.line}</button></div>` : ''}
-        <pre>${esc(x.error || x.text)}</pre></div>`).join('')}</div>`;
+      ${g.items.map(x => {
+        const body = x.error || x.text || '';
+        const lines = body.split('\n');
+        const long = lines.length > 12;
+        const open = !long || dumpExpanded.has(x.id);
+        const shown = open ? body : lines.slice(0, 12).join('\n') + '\n…';
+        return `<div class="dump${x.error ? ' err' : ''}">
+          <div class="dump-bar">
+            ${x.file ? `<button class="link" title="${esc(x.file)}" onclick="openPath('editor', ${esc(JSON.stringify(x.file))})">${esc(x.name || x.file.split('/').pop())}:${x.line}</button>` : '<span></span>'}
+            <span class="spacer"></span>
+            ${long ? `<button class="link" onclick="toggleDump(${x.id})">${open ? 'Collapse' : `Show all (${lines.length} lines)`}</button>` : ''}
+            <button class="link" onclick="copyDump(${x.id})">Copy</button>
+          </div>
+          <pre>${esc(shown)}</pre></div>`;
+      }).join('')}</div>`;
   }).join('');
 }
 
