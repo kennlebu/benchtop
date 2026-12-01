@@ -13,9 +13,9 @@ import (
 // SiteFix is a one-click fix for a site problem.
 type SiteFix struct {
 	Label string `json:"label"`
-	// Action is "set-root" (Value is the new root), "start" (Value is a
-	// service ID), "set-php" (Value is a PHP version) or "hosts" (sync
-	// /etc/hosts).
+	// Action is "set-root" (Value is the new root), "choose-root" (pick a
+	// new root folder), "start" (Value is a service ID), "set-php" (Value
+	// is a PHP version), "create-index" or "hosts" (sync /etc/hosts).
 	Action string `json:"action"`
 	Value  string `json:"value"`
 }
@@ -86,11 +86,51 @@ func proxyReachable(target string) bool {
 	return true
 }
 
+func indexName(s Site) string {
+	if s.PHP != "" {
+		return "index.php"
+	}
+	return "index.html"
+}
+
+// CreateSiteIndex writes a starter index file into the root of a site that
+// has none. It never overwrites a file.
+func (m *Manager) CreateSiteIndex(id string) (string, error) {
+	s, ok := m.findSite(id)
+	if !ok {
+		return "", fmt.Errorf("no site %q", id)
+	}
+	if s.Proxy != "" || s.Root == "" {
+		return "", fmt.Errorf("%s has no root folder", s.Domains[0])
+	}
+	if st, err := os.Stat(s.Root); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("the root folder %s does not exist", s.Root)
+	}
+	path := filepath.Join(s.Root, indexName(s))
+	body := fmt.Sprintf("<!doctype html>\n<title>%s</title>\n<h1>%s works</h1>\n", s.Domains[0], s.Domains[0])
+	if s.PHP != "" {
+		body = fmt.Sprintf("<?php\n\necho '<h1>%s works on PHP ' . PHP_VERSION . '</h1>';\n", s.Domains[0])
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if os.IsExist(err) {
+			return "", fmt.Errorf("%s already exists", path)
+		}
+		return "", err
+	}
+	defer f.Close()
+	if _, err := f.WriteString(body); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
 func (m *Manager) SiteHealth(s Site, running map[string]bool) []SiteHint {
 	hints := []SiteHint{}
 	if s.Proxy == "" {
 		if st, err := os.Stat(s.Root); err != nil || !st.IsDir() {
-			return []SiteHint{{Level: "error", Message: "The root folder does not exist."}}
+			return []SiteHint{{Level: "error", Message: "The root folder does not exist.",
+				Fix: &SiteFix{Label: "Choose folder…", Action: "choose-root"}}}
 		}
 	}
 	if d := s.Domains[0]; !strings.HasSuffix(d, ".localhost") && d != "localhost" && !strings.HasPrefix(d, "*.") && !m.wildcardCovers(d) {
@@ -103,8 +143,8 @@ func (m *Manager) SiteHealth(s Site, running map[string]bool) []SiteHint {
 		hints = append(hints, *wild)
 	}
 	if s.Proxy != "" {
-		if running["caddy"] && !proxyReachable(s.Proxy) {
-			hints = append(hints, SiteHint{Level: "warn", Message: fmt.Sprintf("Nothing listens on %s yet.", s.Proxy)})
+		if !proxyReachable(s.Proxy) {
+			hints = append(hints, SiteHint{Level: "warn", Message: fmt.Sprintf("Nothing listens on %s yet. Start the app's dev server.", s.Proxy)})
 		}
 		return hints
 	}
@@ -144,9 +184,15 @@ func (m *Manager) SiteHealth(s Site, running map[string]bool) []SiteHint {
 			hints = append(hints, SiteHint{Level: "warn", Message: "No index file in the root, so / gives a 404. The app is probably in public/.",
 				Fix: &SiteFix{Label: "Use public/", Action: "set-root", Value: pub}})
 		} else if s.PHP == "" && exists(filepath.Join(s.Root, "index.php")) {
-			hints = append(hints, SiteHint{Level: "warn", Message: "This site has index.php, but no PHP version is set."})
+			hint := SiteHint{Level: "warn", Message: "This site has index.php, but no PHP version is set."}
+			if php := DiscoverPHP(); len(php) > 0 {
+				v := php[len(php)-1].Key
+				hint.Fix = &SiteFix{Label: "Use PHP " + v, Action: "set-php", Value: v}
+			}
+			hints = append(hints, hint)
 		} else {
-			hints = append(hints, SiteHint{Level: "warn", Message: "No index file in the root, so / gives a 404."})
+			hints = append(hints, SiteHint{Level: "warn", Message: "No index file in the root, so / gives a 404.",
+				Fix: &SiteFix{Label: "Create " + indexName(s), Action: "create-index"}})
 		}
 	}
 	return hints

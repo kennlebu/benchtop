@@ -194,6 +194,10 @@ func Handler(m *core.Manager) http.Handler {
 	mux.HandleFunc("DELETE /api/sites/{id}/share", s.wrap(func(r *http.Request) (any, error) {
 		return nil, s.m.UnshareSite(r.PathValue("id"))
 	}))
+	mux.HandleFunc("POST /api/sites/{id}/index", s.wrap(func(r *http.Request) (any, error) {
+		path, err := s.m.CreateSiteIndex(r.PathValue("id"))
+		return map[string]any{"path": path}, err
+	}))
 	mux.HandleFunc("GET /api/dumps", s.wrap(func(r *http.Request) (any, error) {
 		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
 		return map[string]any{"dumps": s.m.Dumps(after)}, nil

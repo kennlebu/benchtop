@@ -974,8 +974,12 @@ function renderStatus(up, total) {
   const caddy = state.services.find(x => x.id === 'caddy');
   const broken = state.sites.filter(e => (e.hints || []).some(h => h.level === 'error')).length;
   const php = state.services.filter(x => x.kind === 'php' && needed(x)).map(shortName);
+  const problems = state.sites.filter(e => (e.hints || []).length).length;
   let dot = 'ok', text = `All ${up} running`, more = '';
-  if (up === 0) { dot = ''; text = 'All stopped'; }
+  if (up === 0) {
+    dot = problems ? 'warn' : ''; text = 'All stopped';
+    if (problems) more = `${problems} ${plural(problems, 'site has a problem', 'sites have problems')}.`;
+  }
   else if (caddy && needed(caddy)) { dot = 'error'; text = 'Caddy is stopped, so no site loads.'; }
   else if (broken) {
     dot = 'error';
@@ -1022,12 +1026,11 @@ function renderRail() {
 
 // ---------- Sites ----------
 function siteDot(entry) {
-  const caddy = state.services.find(x => x.id === 'caddy');
-  if (!caddy || !caddy.running) return '';
   const hints = entry.hints || [];
   if (hints.some(h => h.level === 'error')) return 'error';
   if (hints.length) return 'warn';
-  return 'ok';
+  const caddy = state.services.find(x => x.id === 'caddy');
+  return caddy && caddy.running ? 'ok' : '';
 }
 
 function renderParked() {
@@ -1213,9 +1216,14 @@ function applyFix(btn, id, i) {
   const e = state.sites.find(x => x.site.id === id);
   const fix = e.hints[i].fix;
   busy(btn, async () => {
-    if (fix.action === 'set-root') {
-      const r = await api('POST', '/api/sites', {...e.site, root: fix.value});
+    if (fix.action === 'set-root' || fix.action === 'choose-root') {
+      let root = fix.value;
+      if (!root) { root = (await api('POST', '/api/pick-folder').catch(() => ({}))).path; if (!root) return; }
+      const r = await api('POST', '/api/sites', {...e.site, root});
       toast('Root is now ' + r.site.root); warnings(r.warnings);
+    } else if (fix.action === 'create-index') {
+      const r = await api('POST', `/api/sites/${encodeURIComponent(id)}/index`);
+      toast('Created ' + tilde(r.path));
     } else if (fix.action === 'start') {
       await startService(fix.value);
     } else if (fix.action === 'set-php') {

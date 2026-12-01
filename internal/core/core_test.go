@@ -558,6 +558,38 @@ func TestProxySite(t *testing.T) {
 	}
 }
 
+func TestSiteHealthFixes(t *testing.T) {
+	m, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := Site{ID: "gone-localhost", Domains: []string{"gone.localhost"}, Root: filepath.Join(t.TempDir(), "missing")}
+	hints := m.SiteHealth(gone, nil)
+	if len(hints) != 1 || hints[0].Fix == nil || hints[0].Fix.Action != "choose-root" {
+		t.Fatalf("missing root hints = %+v", hints)
+	}
+
+	root := t.TempDir()
+	empty := Site{ID: "empty-localhost", Domains: []string{"empty.localhost"}, Root: root}
+	if err := m.updateConfig(func(c *Config) error { c.Sites = []Site{empty}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	hints = m.SiteHealth(empty, nil)
+	if len(hints) != 1 || hints[0].Fix == nil || hints[0].Fix.Action != "create-index" || hints[0].Fix.Label != "Create index.html" {
+		t.Fatalf("empty root hints = %+v", hints)
+	}
+	path, err := m.CreateSiteIndex(empty.ID)
+	if err != nil || path != filepath.Join(root, "index.html") {
+		t.Fatalf("CreateSiteIndex = %q, %v", path, err)
+	}
+	if hints = m.SiteHealth(empty, nil); len(hints) != 0 {
+		t.Fatalf("hints after index = %+v", hints)
+	}
+	if _, err := m.CreateSiteIndex(empty.ID); err == nil {
+		t.Fatal("want error when the index already exists")
+	}
+}
+
 func TestShims(t *testing.T) {
 	m, err := New(t.TempDir())
 	if err != nil {
