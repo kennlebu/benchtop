@@ -937,7 +937,7 @@ function render(s) {
   const dbs = s.services.filter(x => x.kind === 'database' && x.installed);
   $('#nDB').textContent = dbs.length ? `${dbs.filter(x => x.running).length} of ${dbs.length}` : '';
   const mail = s.services.find(x => x.kind === 'mail');
-  $('#nMail').textContent = mail && mail.running ? 'on' : '';
+  $('#nMail').textContent = mail && mail.running ? ((mailBox && mailBox.unread) || 'on') : '';
   $('#nFTP').textContent = s.ftpUsers.length;
   if (!document.querySelector('dialog[open]')) { renderSites(); renderFTP(); }
   renderRail();
@@ -1527,18 +1527,61 @@ function renderDatabases() {
   $('#databases').innerHTML = (rows.length ? `<div class="list">${rows.join('')}</div>` : '<div class="list empty">No databases yet. Install one below.</div>') + installLine(missing.map(installChip));
 }
 
-let mailEnv = null;
+let mailEnv = null, mailBox = null, mailAt = 0;
+
+async function loadMail(force) {
+  const s = state && state.services.find(x => x.kind === 'mail');
+  if (!s || !s.running) { mailBox = null; return; }
+  if (!force && Date.now() - mailAt < 5000) return;
+  mailAt = Date.now();
+  try {
+    mailBox = await api('GET', '/api/mail/messages');
+    const unread = mailBox.unread || 0;
+    $('#nMail').textContent = unread ? unread : 'on';
+    if (currentView() === 'mail') renderMail();
+  } catch (e) {}
+}
+
 function renderMail() {
   const s = state.services.find(x => x.kind === 'mail');
   if (!s) { $('#mail').innerHTML = ''; return; }
   if (s.installed && mailEnv === null) { mailEnv = ''; api('GET', `/api/services/${s.id}/env`).then(r => { mailEnv = r.env; renderMail(); }).catch(() => {}); }
-  $('#mail').innerHTML = `<div class="card" style="max-width:560px">
-    <div class="top"><span class="dot ${s.running ? 'ok' : ''}"></span><span class="name">${esc(s.name)}</span>${s.version ? `<span class="badge">${esc(s.version)}</span>` : ''}</div>
-    <div class="meta">${extraMeta(s)}</div>
-    ${s.installed && mailEnv ? `<p class="note" style="margin:0 0 6px">Put these lines in the .env file of your Laravel app:</p><pre class="log" style="height:auto;min-height:0;margin-bottom:12px">${esc(mailEnv)}</pre>` : ''}
-    <div class="actions" style="flex-wrap:wrap">${extraActions(s)}<span class="spacer"></span>
-      ${s.installed ? `<button class="icon" title="More" aria-label="More for ${esc(s.name)}" onclick="extraMenu(event,'${s.id}')">${ICONS.more}</button>` : ''}</div>
-  </div>`;
+  if (s.running) loadMail(false);
+  const actions = !s.installed
+    ? (s.installing ? `<button class="btn small" onclick="go('logs','brew')">View output</button>` : `<button class="btn small primary" onclick="install(this,'${s.id}')">Install with Homebrew</button>`)
+    : (s.running ? `<button class="btn small" onclick="svc(this,'${s.id}','stop')">Stop</button>` : `<button class="btn small primary" onclick="svc(this,'${s.id}','start')">Start</button>`) +
+      (s.running && (s.links || []).length ? `<a class="btn small" href="${esc(s.links[0].url)}" target="_blank">${esc(s.links[0].label)}</a>` : '') +
+      `<button class="btn small hide-sm" onclick="copyEnv(this,'${s.id}')">Copy .env</button>` +
+      moreBtn(s, 'extraMenu');
+  const row = `<div class="list">${srow({
+    dot: s.running ? 'ok' : '',
+    name: esc(s.name),
+    ver: esc(s.version || ''),
+    detail: busyDetail(s) || esc(tilde(s.detail || 'Not installed.')),
+    actions,
+  })}</div>`;
+  let inbox = '';
+  if (s.running) {
+    const msgs = (mailBox && mailBox.messages) || [];
+    const header = `<div class="view-head" style="margin-top:var(--space-5)"><h2>Recent messages${mailBox && mailBox.total ? ` (${mailBox.total})` : ''}</h2><div class="tools"><button class="btn small" onclick="loadMail(true)">Refresh</button></div></div>`;
+    inbox = header + (!msgs.length
+      ? `<div class="list empty">No messages caught yet. Send mail from your app to see it here.</div>`
+      : `<div class="list">${msgs.map(m => {
+          const when = m.created ? new Date(m.created).toLocaleTimeString() : '';
+          return `<div class="item"><div class="item-main">
+            <span class="dot ${m.read ? '' : 'ok'}"></span>
+            <div class="item-title">
+              <div class="name"><a href="${esc(m.url)}" target="_blank">${esc(m.subject || '(no subject)')}</a></div>
+              <div class="sub">${esc(m.to || m.from || '')}</div>
+            </div>
+            <span class="mono">${esc(when)}</span>
+          </div></div>`;
+        }).join('')}</div>`);
+  }
+  const envBlock = s.installed && mailEnv
+    ? `<details><summary>Laravel .env lines</summary><pre class="log" style="height:auto;min-height:0;margin-top:var(--space-2)">${esc(mailEnv)}</pre></details>`
+    : '';
+  $('#mail').innerHTML = row + inbox + envBlock;
 }
 
 const dbAppName = () => state.settings.dbApp || ((state.apps.dbApps || [])[0] || 'database app');
@@ -2313,6 +2356,7 @@ function route() {
     loadLogList(currentLog);
   } else closeLog();
   if (v === 'databases' && state) { for (const id in dbCache) delete dbCache[id]; renderDatabases(); }
+  if (v === 'mail' && state) { loadMail(true); renderMail(); }
   if (v === 'dumps') {
     if (params.has('q')) $('#dumpFilter').value = params.get('q');
     if (params.get('host')) $('#dumpHost').dataset.want = params.get('host');

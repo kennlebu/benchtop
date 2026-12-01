@@ -176,6 +176,9 @@ func Handler(m *core.Manager) http.Handler {
 		json.NewDecoder(r.Body).Decode(&in)
 		return nil, s.m.OpenDBApp(r.PathValue("id"), in.Database)
 	}))
+	mux.HandleFunc("GET /api/mail/messages", s.wrap(func(r *http.Request) (any, error) {
+		return s.mailMessages(), nil
+	}))
 
 	mux.HandleFunc("POST /api/sites", s.wrap(s.saveSite))
 	mux.HandleFunc("POST /api/suggest-site", s.wrap(func(r *http.Request) (any, error) {
@@ -514,4 +517,65 @@ func (s *server) saveSite(r *http.Request) (any, error) {
 	}
 	saved, warnings, err := s.m.SaveSite(site)
 	return map[string]any{"site": saved, "warnings": warnings}, err
+}
+
+func (s *server) mailMessages() map[string]any {
+	empty := map[string]any{"url": "", "total": 0, "unread": 0, "messages": []any{}}
+	var base string
+	for _, svc := range s.m.Status() {
+		if svc.Kind == "mail" && svc.Running && len(svc.Links) > 0 {
+			base = strings.TrimRight(svc.Links[0].URL, "/")
+			break
+		}
+	}
+	if base == "" {
+		return empty
+	}
+	client := http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(base + "/api/v1/messages?limit=15")
+	if err != nil {
+		return empty
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return empty
+	}
+	var body struct {
+		Total    int `json:"total"`
+		Unread   int `json:"unread"`
+		Messages []struct {
+			ID      string `json:"ID"`
+			Subject string `json:"Subject"`
+			Created string `json:"Created"`
+			Read    bool   `json:"Read"`
+			From    struct {
+				Name    string `json:"Name"`
+				Address string `json:"Address"`
+			} `json:"From"`
+			To []struct {
+				Name    string `json:"Name"`
+				Address string `json:"Address"`
+			} `json:"To"`
+		} `json:"messages"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return empty
+	}
+	msgs := make([]map[string]any, 0, len(body.Messages))
+	for _, m := range body.Messages {
+		to := ""
+		if len(m.To) > 0 {
+			to = m.To[0].Address
+		}
+		msgs = append(msgs, map[string]any{
+			"id":      m.ID,
+			"subject": m.Subject,
+			"from":    m.From.Address,
+			"to":      to,
+			"created": m.Created,
+			"read":    m.Read,
+			"url":     base + "/view/" + m.ID,
+		})
+	}
+	return map[string]any{"url": base, "total": body.Total, "unread": body.Unread, "messages": msgs}
 }
