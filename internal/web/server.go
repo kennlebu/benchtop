@@ -304,8 +304,9 @@ func (s *server) state() map[string]any {
 	all := s.m.Sites()
 	sites := make([]map[string]any, 0, len(all))
 	for _, site := range all {
+		laravelLog := site.Root != "" && core.LaravelLog(site.Root) != ""
 		sites = append(sites, map[string]any{"site": site, "url": core.SiteURL(site), "hints": s.m.SiteHealth(site, running),
-			"laravelLog": core.LaravelLog(site.Root) != ""})
+			"laravelLog": laravelLog})
 	}
 	editors, terminals := core.InstalledApps()
 	_, loginErr := os.Stat(core.LoginPlistPath())

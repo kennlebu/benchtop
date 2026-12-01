@@ -153,6 +153,10 @@ input[type=text], input[type=password], input[type=number], select, textarea { w
 textarea { font-family: "SF Mono", Menlo, monospace; font-size: 12px; min-height: 70px; }
 .row { display: flex; gap: 8px; }
 .row > input { flex: 1; min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--field); border-radius: 8px; overflow: hidden; margin-top: 8px; }
+.seg button { border: none; background: var(--bg); padding: 4px 12px; cursor: pointer; font-size: 13px; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--field); }
+.seg button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .note { color: var(--muted); font-size: 12px; margin-top: 4px; min-height: 0; }
 .note:empty { display: none; }
 details { margin-top: 14px; }
@@ -367,24 +371,39 @@ pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: c
   <form method="dialog" onsubmit="return saveSite(event)">
     <h3 id="siteTitle">Add site</h3>
     <input type="hidden" name="id">
-    <label class="field" for="siteRoot">Folder</label>
-    <div class="row"><input type="text" id="siteRoot" name="root" placeholder="/Users/me/Projects/myapp" required onchange="suggest(this.value)"><button type="button" class="btn" onclick="chooseSiteFolder()">Choose…</button></div>
-    <div class="note" id="rootNote"></div>
+    <div class="seg" role="group" aria-label="Site type">
+      <button type="button" id="modeFolder" class="active" onclick="setSiteMode('folder')">Folder</button>
+      <button type="button" id="modeProxy" onclick="setSiteMode('proxy')">Proxy</button>
+    </div>
+    <div id="siteFolderFields">
+      <label class="field" for="siteRoot">Folder</label>
+      <div class="row"><input type="text" id="siteRoot" name="root" placeholder="/Users/me/Projects/myapp" required onchange="suggest(this.value)"><button type="button" class="btn" onclick="chooseSiteFolder()">Choose…</button></div>
+      <div class="note" id="rootNote"></div>
+    </div>
+    <div id="siteProxyFields" hidden>
+      <label class="field" for="siteProxy">Target URL</label>
+      <input type="text" id="siteProxy" name="proxy" placeholder="http://127.0.0.1:3000">
+      <div class="note">Caddy forwards requests to this address (for example Vite, Next.js or a local API).</div>
+    </div>
     <label class="field" for="siteDomains">Domain</label>
     <input type="text" id="siteDomains" name="domains" placeholder="myapp.test" required oninput="this.dataset.dirty = 1">
     <div class="note">Add more domains with commas.</div>
-    <label class="field" for="sitePHP">PHP</label>
-    <select id="sitePHP" name="php"></select>
-    <div class="note" id="phpNote"></div>
+    <div id="sitePHPFields">
+      <label class="field" for="sitePHP">PHP</label>
+      <select id="sitePHP" name="php"></select>
+      <div class="note" id="phpNote"></div>
+    </div>
     <details>
       <summary>Advanced</summary>
       <label class="check" style="margin-top:10px"><input type="checkbox" name="https"> Use HTTPS (Caddy local certificate)</label>
       <label class="check" style="margin-top:6px"><input type="checkbox" name="subdomains"> Subdomains: send <code>*.domain</code> to this site too</label>
-      <label class="field" for="siteServer">Web server</label>
-      <select id="siteServer" name="server" onchange="serverChanged()">
-        <option value="">Caddy</option>
-        <option value="nginx">Nginx (Caddy sends the requests to Nginx)</option>
-      </select>
+      <div id="siteServerField">
+        <label class="field" for="siteServer">Web server</label>
+        <select id="siteServer" name="server" onchange="serverChanged()">
+          <option value="">Caddy</option>
+          <option value="nginx">Nginx (Caddy sends the requests to Nginx)</option>
+        </select>
+      </div>
       <label class="field" for="siteExtra" id="extraLabel">Extra Caddyfile directives</label>
       <textarea id="siteExtra" name="extra" placeholder="header X-Debug 1"></textarea>
     </details>
@@ -630,19 +649,20 @@ function renderSites() {
   }
   $('#sites').innerHTML = `<div class="list">${state.sites.map(e => {
     const s = e.site;
+    const sub = s.proxy ? s.proxy : tilde(s.root);
+    const kindBadge = s.proxy ? 'Proxy' : s.php ? 'PHP ' + esc(s.php) : 'Static';
     return `<div class="item">
       <div class="item-main">
         <span class="dot ${siteDot(e)}"></span>
-        <div class="item-title" title="${esc(s.root)}">
+        <div class="item-title" title="${esc(s.proxy || s.root)}">
           <div class="name"><a href="${esc(e.url)}" target="_blank">${esc(s.domains[0])}</a>${s.https ? ' <span class="badge">HTTPS</span>' : ''}${s.subdomains && !s.parked ? ` <span class="badge" title="*.${esc(s.domains[0])} goes to this site too">Subdomains</span>` : ''}${s.domains.length > 1 ? ` <span class="badge" title="${esc(s.domains.slice(1).join(', '))}">+${s.domains.length - 1}</span>` : ''}</div>
           ${(e.hints || []).length
-            // A site with a problem shows the problem in place of its folder.
             ? e.hints.map((h, i) => `<div class="problem ${h.level}">${esc(h.message)}${h.fix ? `<button class="link" onclick="applyFix(this, '${esc(s.id)}', ${i})">${esc(h.fix.label)}</button>` : ''}</div>`).join('')
-            : `<div class="sub">${esc(tilde(s.root))}</div>`}
+            : `<div class="sub">${esc(sub)}</div>`}
         </div>
-        ${s.parked ? `<span class="badge" title="From the parked folder ${esc(s.parked)}">Parked</span>` : ''}${s.server === 'nginx' ? '<span class="badge">Nginx</span>' : ''}<span class="badge">${s.php ? 'PHP ' + esc(s.php) : 'Static'}</span>
+        ${s.parked ? `<span class="badge" title="From the parked folder ${esc(s.parked)}">Parked</span>` : ''}${s.server === 'nginx' ? '<span class="badge">Nginx</span>' : ''}<span class="badge">${kindBadge}</span>
         <a class="icon hide-sm" href="${esc(e.url)}" target="_blank" title="Open in browser" aria-label="Open ${esc(s.domains[0])} in browser">${ICONS.open}</a>
-        <button class="icon" title="Show folder in Finder" aria-label="Show folder" onclick="openPath('finder', ${esc(JSON.stringify(s.root))})">${ICONS.folder}</button>
+        ${s.root ? `<button class="icon" title="Show folder in Finder" aria-label="Show folder" onclick="openPath('finder', ${esc(JSON.stringify(s.root))})">${ICONS.folder}</button>` : ''}
         <button class="icon" title="More" aria-label="More actions" onclick="siteMenu(event, '${esc(s.id)}')">${ICONS.more}</button>
       </div>
       ${shareLine(s.id)}
@@ -654,13 +674,14 @@ function siteMenu(ev, id) {
   const e = state.sites.find(x => x.site.id === id), s = e.site;
   showMenu(ev.currentTarget, [
     ['Edit', () => editSite(id)],
-    ['Open in ' + editorName(), () => openPath('editor', projectDir(s.root))],
-    ['Open terminal here', () => openPath('terminal', projectDir(s.root))],
+    ...(s.root ? [
+      ['Open in ' + editorName(), () => openPath('editor', projectDir(s.root))],
+      ['Open terminal here', () => openPath('terminal', projectDir(s.root))],
+    ] : []),
     shareOf(id) ? ['Stop sharing', () => unshareSite(id)] : ['Share with a public URL…', () => shareSite(id)],
     null,
     ['Access log', () => go('logs', 'site-' + id)],
     ...(e.laravelLog ? [['Laravel log', () => go('logs', 'laravel-' + id)]] : []),
-    // A parked site goes away with its folder, so it has no Delete.
     ...(s.parked ? [] : [null, ['Delete', () => deleteSite(id), 'danger-text']]),
   ]);
 }
@@ -743,12 +764,31 @@ function phpOptions(select, current) {
   select.value = current || '';
 }
 
+let siteMode = 'folder';
+function setSiteMode(mode) {
+  siteMode = mode;
+  const proxy = mode === 'proxy';
+  $('#modeFolder').classList.toggle('active', !proxy);
+  $('#modeProxy').classList.toggle('active', proxy);
+  $('#siteFolderFields').hidden = proxy;
+  $('#sitePHPFields').hidden = proxy;
+  $('#siteServerField').hidden = proxy;
+  $('#siteProxyFields').hidden = !proxy;
+  $('#siteRoot').required = !proxy;
+  $('#siteProxy').required = proxy;
+  if (proxy) {
+    $('#siteServer').value = '';
+    serverChanged();
+  }
+}
+
 function editSite(id) {
   const f = $('#siteDlg form');
   const s = id ? state.sites.find(x => x.site.id === id).site : null;
   $('#siteTitle').textContent = s ? (s.parked ? 'Edit parked site' : 'Edit site') : 'Add site';
   f.id.value = s ? s.id : '';
   f.root.value = s ? s.root : '';
+  f.proxy.value = s ? s.proxy || '' : '';
   f.domains.value = s ? s.domains.join(', ') : '';
   delete f.domains.dataset.dirty;
   if (s) f.domains.dataset.dirty = 1;
@@ -757,6 +797,7 @@ function editSite(id) {
   f.subdomains.checked = s ? !!s.subdomains : false;
   f.extra.value = s ? s.extra || '' : '';
   f.server.value = s ? s.server || '' : '';
+  setSiteMode(s && s.proxy ? 'proxy' : 'folder');
   serverChanged();
   f.querySelector('details').open = !!(s && (s.https || s.subdomains || s.extra || s.server));
   $('#rootNote').textContent = s ? (s.parked ? 'When you save, Benchtop keeps this site with your settings, also if the parked folder goes away.' : '') : 'Choose the project folder. Benchtop suggests the rest.';
@@ -792,10 +833,18 @@ function serverChanged() {
 async function saveSite(ev) {
   ev.preventDefault();
   const f = ev.target;
+  const proxy = siteMode === 'proxy';
   await busy(f.querySelector('button.primary'), async () => {
     const r = await api('POST', '/api/sites', {
-      id: f.id.value, domains: [f.domains.value], root: f.root.value,
-      php: f.php.value, https: f.https.checked, subdomains: f.subdomains.checked, extra: f.extra.value, server: f.server.value,
+      id: f.id.value,
+      domains: [f.domains.value],
+      root: proxy ? '' : f.root.value,
+      proxy: proxy ? f.proxy.value : '',
+      php: proxy ? '' : f.php.value,
+      https: f.https.checked,
+      subdomains: f.subdomains.checked,
+      extra: f.extra.value,
+      server: proxy ? '' : f.server.value,
     });
     $('#siteDlg').close();
     toast('Saved ' + r.site.domains[0]);

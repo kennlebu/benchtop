@@ -506,3 +506,52 @@ func TestDumpsEnv(t *testing.T) {
 		t.Fatal("dumps are off, but the Caddyfile has the dump variables")
 	}
 }
+
+func TestProxySite(t *testing.T) {
+	s, err := NormalizeSite(Site{Domains: []string{"api.test"}, Proxy: ":3000", PHP: "8.3", Server: "nginx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Proxy != "http://127.0.0.1:3000" || s.PHP != "" || s.Server != "" {
+		t.Fatalf("unexpected proxy site: %+v", s)
+	}
+	if _, err := NormalizeSite(Site{Domains: []string{"api.test"}, Proxy: "ftp://127.0.0.1:21"}); err == nil {
+		t.Fatal("want error for non-http proxy")
+	}
+	m, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := m.Config()
+	cfg.Sites = []Site{s}
+	cf := m.renderCaddyfile(cfg)
+	if !strings.Contains(cf, "reverse_proxy http://127.0.0.1:3000") {
+		t.Fatalf("missing reverse_proxy in Caddyfile:\n%s", cf)
+	}
+	if strings.Contains(cf, "file_server") || strings.Contains(cf, "php_fastcgi") {
+		t.Fatalf("proxy site should not have file_server or php_fastcgi:\n%s", cf)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Proxy = "http://" + ln.Addr().String()
+	hints := m.SiteHealth(s, map[string]bool{"caddy": true})
+	for _, h := range hints {
+		if strings.Contains(h.Message, "Nothing listens") {
+			t.Fatalf("unexpected unreachable hint: %+v", h)
+		}
+	}
+	ln.Close()
+	hints = m.SiteHealth(s, map[string]bool{"caddy": true})
+	found := false
+	for _, h := range hints {
+		if strings.Contains(h.Message, "Nothing listens") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected unreachable hint after listener closed, got %+v", hints)
+	}
+}
+

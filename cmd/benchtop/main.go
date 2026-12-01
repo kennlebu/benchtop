@@ -38,6 +38,7 @@ Usage:
   benchtop restart SERVICE [--force]   Restart one service
   benchtop sites                       List sites
   benchtop site add DOMAINS ROOT [--php 8.2] [--https] [--subdomains] [--server nginx]
+  benchtop site add DOMAINS --proxy URL [--https] [--subdomains]
   benchtop site rm ID|DOMAIN           Delete a site
   benchtop park FOLDER                 Give each project in FOLDER a <name>.test site
   benchtop unpark FOLDER               Remove a parked folder (the files stay)
@@ -384,18 +385,22 @@ func printSites(m *core.Manager) {
 	fmt.Fprintln(w, "ID\tURL\tPHP\tROOT")
 	for _, s := range sites {
 		php := s.PHP
-		if php == "" {
+		if s.Proxy != "" {
+			php = "proxy"
+		} else if php == "" {
 			php = "static"
 		}
 		url := core.SiteURL(s)
 		if len(s.Domains) > 1 {
 			url += fmt.Sprintf(" (+%d)", len(s.Domains)-1)
 		}
-		root := s.Root
-		if s.Parked != "" {
-			root += " (parked)"
+		target := s.Root
+		if s.Proxy != "" {
+			target = s.Proxy
+		} else if s.Parked != "" {
+			target += " (parked)"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", s.ID, url, php, root)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", s.ID, url, php, target)
 	}
 	w.Flush()
 }
@@ -408,26 +413,37 @@ func cmdSite(m *core.Manager, args []string) error {
 	case "add":
 		fs := flag.NewFlagSet("site add", flag.ExitOnError)
 		php := fs.String("php", "", "PHP version, for example 8.2 (empty for static)")
+		proxy := fs.String("proxy", "", "upstream URL to reverse proxy, for example http://127.0.0.1:3000")
 		https := fs.Bool("https", false, "serve with HTTPS")
 		subdomains := fs.Bool("subdomains", false, "send *.DOMAIN to the site too")
 		server := fs.String("server", "", "web server: caddy (default) or nginx")
 		fs.Parse(reorder(args[1:]))
-		if fs.NArg() != 2 {
-			return errors.New("use: benchtop site add DOMAINS ROOT [--php 8.2] [--https]")
+		if *proxy == "" && fs.NArg() != 2 {
+			return errors.New("use: benchtop site add DOMAINS ROOT [--php 8.2] [--https]  or  benchtop site add DOMAINS --proxy URL")
 		}
-		root := fs.Arg(1)
-		if !strings.HasPrefix(root, "/") && !strings.HasPrefix(root, "~/") {
-			wd, _ := os.Getwd()
-			root = wd + "/" + root
+		if *proxy != "" && (fs.NArg() < 1 || fs.NArg() > 2) {
+			return errors.New("use: benchtop site add DOMAINS --proxy URL [--https]")
 		}
-		s, warnings, err := m.SaveSite(core.Site{Domains: []string{fs.Arg(0)}, Root: root, PHP: *php, HTTPS: *https, Subdomains: *subdomains, Server: *server})
+		root := ""
+		if fs.NArg() == 2 {
+			root = fs.Arg(1)
+			if !strings.HasPrefix(root, "/") && !strings.HasPrefix(root, "~/") {
+				wd, _ := os.Getwd()
+				root = wd + "/" + root
+			}
+		}
+		s, warnings, err := m.SaveSite(core.Site{Domains: []string{fs.Arg(0)}, Root: root, Proxy: *proxy, PHP: *php, HTTPS: *https, Subdomains: *subdomains, Server: *server})
 		if err != nil {
 			return err
 		}
 		for _, w := range warnings {
 			fmt.Println("warning:", w)
 		}
-		fmt.Printf("Added %s -> %s\n", core.SiteURL(s), s.Root)
+		dest := s.Root
+		if s.Proxy != "" {
+			dest = s.Proxy
+		}
+		fmt.Printf("Added %s -> %s\n", core.SiteURL(s), dest)
 		return nil
 	case "rm", "delete":
 		if len(args) != 2 {

@@ -40,8 +40,10 @@ func (m *Manager) saveSite(s Site) (Site, []string, error) {
 		return s, nil, err
 	}
 	var warnings []string
-	if st, err := os.Stat(s.Root); err != nil || !st.IsDir() {
-		warnings = append(warnings, fmt.Sprintf("root folder %s does not exist", s.Root))
+	if s.Root != "" {
+		if st, err := os.Stat(s.Root); err != nil || !st.IsDir() {
+			warnings = append(warnings, fmt.Sprintf("root folder %s does not exist", s.Root))
+		}
 	}
 	if s.PHP != "" {
 		if _, ok := findPHP(s.PHP); !ok {

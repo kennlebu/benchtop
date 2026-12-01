@@ -101,7 +101,14 @@ func (m *Manager) renderCaddyfile(cfg Config) string {
 
 // writeSiteBody writes the inside of a site block and its closing brace.
 func (m *Manager) writeSiteBody(b *strings.Builder, cfg Config, s Site, public bool) {
-	if s.Server == "nginx" {
+	if s.Proxy != "" {
+		fmt.Fprintf(b, "\treverse_proxy %s\n", s.Proxy)
+		if extra := strings.TrimSpace(s.Extra); extra != "" {
+			for _, line := range strings.Split(extra, "\n") {
+				b.WriteString("\t" + strings.TrimRight(line, " \t") + "\n")
+			}
+		}
+	} else if s.Server == "nginx" {
 		// Nginx serves this site. Its Extra text goes to Nginx, not here.
 		fmt.Fprintf(b, "\treverse_proxy 127.0.0.1:%d", m.servicePortOrDefault(&nginxService{}))
 		if public {

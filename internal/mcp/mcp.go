@@ -266,8 +266,9 @@ func sites(m *core.Manager) any {
 		ID       string   `json:"id"`
 		URL      string   `json:"url"`
 		Domains  []string `json:"domains"`
-		Root     string   `json:"root"`
-		PHP      string   `json:"php"`
+		Root     string   `json:"root,omitempty"`
+		Proxy    string   `json:"proxy,omitempty"`
+		PHP      string   `json:"php,omitempty"`
 		Server   string   `json:"server"`
 		Parked   bool     `json:"parked,omitempty"`
 		Problems []string `json:"problems,omitempty"`
@@ -275,8 +276,8 @@ func sites(m *core.Manager) any {
 	}
 	var out []site
 	for _, s := range m.Sites() {
-		st := site{ID: s.ID, URL: core.SiteURL(s), Domains: s.Domains, Root: s.Root, PHP: s.PHP, Server: "caddy", Parked: s.Parked != "", Share: shares[s.ID]}
-		if s.PHP == "" {
+		st := site{ID: s.ID, URL: core.SiteURL(s), Domains: s.Domains, Root: s.Root, Proxy: s.Proxy, PHP: s.PHP, Server: "caddy", Parked: s.Parked != "", Share: shares[s.ID]}
+		if s.Proxy == "" && s.PHP == "" {
 			st.PHP = "none (static)"
 		}
 		if s.Server != "" {

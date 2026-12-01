@@ -2,9 +2,12 @@ package core
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // SiteFix is a one-click fix for a site problem.
@@ -62,12 +65,33 @@ func subdomainHint(m *Manager, s Site) *SiteHint {
 	return &SiteHint{Level: "warn", Message: "Subdomains need the domain ending ." + tld + ". Add it in the menu of the Wildcard domains card."}
 }
 
-// SiteHealth finds likely causes of a 404 or a 502 for a site. It only
-// checks files and processes, so it is fast enough to run on each refresh.
+func proxyReachable(target string) bool {
+	u, err := url.Parse(target)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(u.Hostname(), port), 150*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
 func (m *Manager) SiteHealth(s Site, running map[string]bool) []SiteHint {
 	hints := []SiteHint{}
-	if st, err := os.Stat(s.Root); err != nil || !st.IsDir() {
-		return []SiteHint{{Level: "error", Message: "The root folder does not exist."}}
+	if s.Proxy == "" {
+		if st, err := os.Stat(s.Root); err != nil || !st.IsDir() {
+			return []SiteHint{{Level: "error", Message: "The root folder does not exist."}}
+		}
 	}
 	if d := s.Domains[0]; !strings.HasSuffix(d, ".localhost") && d != "localhost" && !strings.HasPrefix(d, "*.") && !m.wildcardCovers(d) {
 		if hosts, err := os.ReadFile(hostsFile); err == nil && !inHosts(string(hosts), d) {
@@ -77,6 +101,12 @@ func (m *Manager) SiteHealth(s Site, running map[string]bool) []SiteHint {
 	}
 	if wild := subdomainHint(m, s); wild != nil {
 		hints = append(hints, *wild)
+	}
+	if s.Proxy != "" {
+		if running["caddy"] && !proxyReachable(s.Proxy) {
+			hints = append(hints, SiteHint{Level: "warn", Message: fmt.Sprintf("Nothing listens on %s yet.", s.Proxy)})
+		}
+		return hints
 	}
 	if s.Server == "nginx" {
 		if !(&nginxService{}).Installed() {

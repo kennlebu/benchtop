@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,6 +24,8 @@ type Site struct {
 	Subdomains bool `json:"subdomains,omitempty"`
 	// Server is "" for Caddy, or "nginx" for Nginx behind Caddy.
 	Server string `json:"server,omitempty"`
+	// Proxy is an upstream URL for a reverse-proxy site, e.g. http://127.0.0.1:3000.
+	Proxy string `json:"proxy,omitempty"`
 	// Extra is raw text added inside the site block: Caddyfile text, or
 	// Nginx text for an Nginx site.
 	Extra string `json:"extra,omitempty"`
@@ -196,19 +199,34 @@ func NormalizeSite(s Site) (Site, error) {
 		return s, errors.New("add at least one domain")
 	}
 	s.Domains = domains
+	s.Proxy = strings.TrimSpace(s.Proxy)
+	if s.Proxy != "" {
+		p, err := normalizeProxy(s.Proxy)
+		if err != nil {
+			return s, err
+		}
+		s.Proxy = p
+	}
 	s.Root = strings.TrimSpace(s.Root)
-	if s.Root == "" {
+	if s.Root == "" && s.Proxy == "" {
 		return s, errors.New("root folder is required")
 	}
-	if strings.HasPrefix(s.Root, "~/") {
-		home, _ := os.UserHomeDir()
-		s.Root = filepath.Join(home, s.Root[2:])
+	if s.Root != "" {
+		if strings.HasPrefix(s.Root, "~/") {
+			home, _ := os.UserHomeDir()
+			s.Root = filepath.Join(home, s.Root[2:])
+		}
+		if !filepath.IsAbs(s.Root) {
+			return s, fmt.Errorf("root folder %q must be an absolute path", s.Root)
+		}
+		if strings.ContainsAny(s.Root, "\"\n") {
+			return s, errors.New("root folder must not contain quotes or new lines")
+		}
 	}
-	if !filepath.IsAbs(s.Root) {
-		return s, fmt.Errorf("root folder %q must be an absolute path", s.Root)
-	}
-	if strings.ContainsAny(s.Root, "\"\n") {
-		return s, errors.New("root folder must not contain quotes or new lines")
+	if s.Proxy != "" {
+		s.PHP = ""
+		s.Server = ""
+		return s, nil
 	}
 	s.PHP = strings.TrimSpace(strings.TrimPrefix(s.PHP, "php"))
 	if s.Server = strings.ToLower(strings.TrimSpace(s.Server)); s.Server == "caddy" {
@@ -218,6 +236,22 @@ func NormalizeSite(s Site) (Site, error) {
 		return s, fmt.Errorf("web server %q is not known. Use caddy or nginx", s.Server)
 	}
 	return s, nil
+}
+
+func normalizeProxy(raw string) (string, error) {
+	if strings.ContainsAny(raw, " \t\r\n\"") {
+		return "", errors.New("proxy target must not contain spaces, quotes or new lines")
+	}
+	if strings.HasPrefix(raw, ":") {
+		raw = "http://127.0.0.1" + raw
+	} else if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "", fmt.Errorf("proxy target %q is not a valid http or https URL", raw)
+	}
+	return strings.TrimSuffix(u.String(), "/"), nil
 }
 
 // Hosts are the names that the web server answers for: the domains, plus
