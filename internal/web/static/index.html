@@ -364,6 +364,36 @@ button.badge:active { transform: translateY(1px); }
 .skel-lg { width: 42%; }
 .skel-sm { width: 24%; margin-top: var(--space-1); height: 10px; }
 .skel-pill { width: 56px; height: 22px; margin-left: auto; }
+kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px var(--space-1);
+  border: 1px solid var(--color-rule-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+}
+#cmdDlg { max-width: 560px; }
+.cmd-head { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-rule); }
+.cmd-head input { border: none; background: transparent; padding: var(--space-1) 0; font-size: 15px; min-height: 28px; }
+.cmd-head input:focus-visible { outline: none; }
+.cmd-list { max-height: 360px; overflow: auto; padding: var(--space-2); }
+.cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.cmd-item:hover, .cmd-item.active { background: var(--color-accent-wash); color: var(--color-accent); }
+.cmd-item .cmd-sub { font-size: 12px; color: var(--color-muted); }
+.cmd-item.active .cmd-sub { color: var(--color-accent); }
 .problem { font-size: 13px; }
 .problem.error { color: var(--color-err-text); }
 .problem.warn { color: var(--color-warn-text); }
@@ -561,6 +591,7 @@ pre.log {
 <header>
   <span class="brand">Benchtop</span>
   <span class="pill"><span class="dot" id="allDot"></span><span id="allText">Loading…</span></span>
+  <button class="btn ghost hide-sm" onclick="openCmd()" title="Command palette">Jump <kbd>⌘K</kbd></button>
   <button class="btn" data-act="start-all" id="startAll">Start all</button>
   <button class="btn ghost" data-act="stop-all">Stop all</button>
 </header>
@@ -637,8 +668,8 @@ pre.log {
         </div>
       </div>
       <div class="logbar" id="dumpBar" hidden>
-        <select id="dumpHost" aria-label="Filter by site" onchange="renderDumps()"></select>
-        <input type="text" id="dumpFilter" placeholder="Filter dumps…" aria-label="Filter dumps" oninput="renderDumps()">
+        <select id="dumpHost" aria-label="Filter by site" onchange="syncDumpURL(); renderDumps()"></select>
+        <input type="text" id="dumpFilter" placeholder="Filter dumps…" aria-label="Filter dumps" oninput="syncDumpURL(); renderDumps()">
       </div>
       <div id="dumps"></div>
     </section>
@@ -647,7 +678,7 @@ pre.log {
       <div class="view-head"><h1>Logs</h1><div class="tools"><button class="btn small" id="logPause" onclick="toggleLogPause()">Pause</button><button class="btn small" onclick="copyLog()">Copy</button><button class="btn small" onclick="clearLog()">Clear</button></div></div>
       <div class="logbar">
         <select id="logSelect" onchange="openLog(this.value)"></select>
-        <input type="text" id="logFilter" placeholder="Filter lines…" aria-label="Filter log lines" oninput="renderLog(false)">
+        <input type="text" id="logFilter" placeholder="Filter lines…" aria-label="Filter log lines" oninput="setHashParam('q', this.value); renderLog(false)">
         <span class="live"><span class="dot" id="logDot"></span><span id="logState">Not connected</span></span>
       </div>
       <pre class="log" id="logText"></pre>
@@ -822,6 +853,11 @@ pre.log {
     <pre class="log" id="reportText" style="height:auto;max-height:60vh;min-height:0"></pre>
     <div class="foot"><button class="btn primary" onclick="this.closest('dialog').close()">OK</button></div>
   </div>
+</dialog>
+
+<dialog id="cmdDlg" aria-label="Command palette">
+  <div class="cmd-head"><input type="text" id="cmdInput" placeholder="Jump to a site, service, view or action…" autocomplete="off" oninput="renderCmd()" onkeydown="cmdKey(event)"></div>
+  <div class="cmd-list" id="cmdList" role="listbox"></div>
 </dialog>
 
 <div id="toasts"></div>
@@ -1851,7 +1887,8 @@ function renderDumps() {
   }
   const hosts = [...new Set(dumpList.map(x => x.host).filter(Boolean))].sort();
   const hostSel = $('#dumpHost');
-  const prevHost = hostSel.value;
+  const prevHost = hostSel.value || hostSel.dataset.want || '';
+  delete hostSel.dataset.want;
   hostSel.innerHTML = `<option value="">All sites</option>` + hosts.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
   hostSel.value = hosts.includes(prevHost) ? prevHost : '';
   const wantHost = hostSel.value;
@@ -1997,6 +2034,7 @@ async function clearLog() {
 function openLog(name) {
   if (logSource) logSource.close();
   currentLog = name;
+  setHashParam('log', name);
   logLines = [];
   logPending = [];
   logPaused = false;
@@ -2150,6 +2188,11 @@ function showMenu(anchor, items) {
 }
 document.addEventListener('click', ev => { if (menuEl && !menuEl.contains(ev.target) && !ev.target.closest('.icon, button.badge')) closeMenu(); });
 document.addEventListener('keydown', ev => {
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+    ev.preventDefault();
+    if ($('#cmdDlg').open) $('#cmdDlg').close(); else openCmd();
+    return;
+  }
   if (ev.key === '/' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) && !document.querySelector('dialog[open]') && currentView() === 'sites') {
     const inp = $('#siteSearch');
     if (inp && !$('#siteBar').hidden) { ev.preventDefault(); inp.focus(); inp.select(); }
@@ -2163,23 +2206,118 @@ document.addEventListener('keydown', ev => {
 });
 addEventListener('scroll', closeMenu, true);
 
-function go(view, log) {
-  if (log) currentLog = log;
-  if (location.hash !== '#' + view) location.hash = view; else route();
+// ---------- Command palette ----------
+let cmdItems = [], cmdIdx = 0;
+
+function allCommands() {
+  const out = [];
+  const views = [['Sites', 'sites'], ['Services', 'services'], ['Databases', 'databases'], ['Mail', 'mail'], ['FTP users', 'ftp'], ['Dumps', 'dumps'], ['Logs', 'logs'], ['Settings', 'settings']];
+  if (state) {
+    for (const e of state.sites) {
+      const s = e.site, d = s.domains[0];
+      out.push({label: `Open ${d}`, sub: 'Site', run: () => window.open(e.url, '_blank')});
+      if (s.root) {
+        out.push({label: `Edit ${d} in ${editorName()}`, sub: 'Editor', run: () => openPath('editor', projectDir(s.root))});
+        out.push({label: `Terminal in ${d}`, sub: 'Terminal', run: () => openPath('terminal', projectDir(s.root))});
+      }
+      out.push({label: `Access log: ${d}`, sub: 'Log', run: () => go('logs', 'site-' + s.id)});
+      if (e.laravelLog) out.push({label: `Laravel log: ${d}`, sub: 'Log', run: () => go('logs', 'laravel-' + s.id)});
+    }
+    for (const s of state.services.filter(x => x.installed)) {
+      const name = shortName(s);
+      if (s.running) {
+        out.push({label: `Stop ${name}`, sub: 'Service', run: () => svc(null, s.id, 'stop')});
+        out.push({label: `Restart ${name}`, sub: 'Service', run: () => svc(null, s.id, 'restart')});
+      } else {
+        out.push({label: `Start ${name}`, sub: 'Service', run: () => svc(null, s.id, 'start')});
+      }
+    }
+  }
+  for (const [label, v] of views) out.push({label: `Go to ${label}`, sub: 'View', run: () => go(v)});
+  out.push({label: 'Add site', sub: 'Action', run: () => { go('sites'); editSite(); }});
+  out.push({label: 'Park a folder', sub: 'Action', run: () => { go('sites'); parkFolder(); }});
+  out.push({label: 'Start all services', sub: 'Action', run: () => busy(null, actions['start-all'])});
+  out.push({label: 'Stop all services', sub: 'Action', run: () => busy(null, actions['stop-all'])});
+  out.push({label: 'Sync /etc/hosts', sub: 'Action', run: () => busy(null, actions['hosts'])});
+  out.push({label: 'Check for updates', sub: 'Action', run: () => busy(null, actions['updates'])});
+  return out;
 }
 
-const currentView = () => (location.hash || '#sites').slice(1);
+function openCmd() {
+  closeMenu();
+  $('#cmdInput').value = '';
+  cmdIdx = 0;
+  $('#cmdDlg').showModal();
+  renderCmd();
+  $('#cmdInput').focus();
+}
+
+function renderCmd() {
+  const q = ($('#cmdInput').value || '').trim().toLowerCase();
+  const all = allCommands();
+  cmdItems = q ? all.filter(c => `${c.label} ${c.sub}`.toLowerCase().includes(q)).slice(0, 24) : all.slice(0, 16);
+  if (cmdIdx >= cmdItems.length) cmdIdx = 0;
+  $('#cmdList').innerHTML = cmdItems.length
+    ? cmdItems.map((c, i) => `<button type="button" class="cmd-item${i === cmdIdx ? ' active' : ''}" role="option" onclick="runCmd(${i})"><span>${esc(c.label)}</span><span class="cmd-sub">${esc(c.sub)}</span></button>`).join('')
+    : '<div class="empty">No matching commands.</div>';
+}
+
+function runCmd(i) {
+  const item = cmdItems[i];
+  $('#cmdDlg').close();
+  if (item) item.run();
+}
+
+function cmdKey(ev) {
+  if (ev.key === 'ArrowDown') { ev.preventDefault(); if (cmdItems.length) { cmdIdx = (cmdIdx + 1) % cmdItems.length; renderCmd(); } }
+  else if (ev.key === 'ArrowUp') { ev.preventDefault(); if (cmdItems.length) { cmdIdx = (cmdIdx - 1 + cmdItems.length) % cmdItems.length; renderCmd(); } }
+  else if (ev.key === 'Enter') { ev.preventDefault(); runCmd(cmdIdx); }
+}
+
+function hashParts() {
+  const raw = (location.hash || '#sites').slice(1);
+  const [view, qs] = raw.split('?');
+  return {view: view || 'sites', params: new URLSearchParams(qs || '')};
+}
+
+function setHashParam(key, val) {
+  const {view, params} = hashParts();
+  if (val) params.set(key, val); else params.delete(key);
+  const q = params.toString();
+  history.replaceState(null, '', '#' + view + (q ? '?' + q : ''));
+}
+
+function syncDumpURL() {
+  setHashParam('host', $('#dumpHost').value);
+  setHashParam('q', $('#dumpFilter').value.trim());
+}
+
+function go(view, log) {
+  if (log) currentLog = log;
+  const target = '#' + view + (view === 'logs' && log ? '?log=' + encodeURIComponent(log) : '');
+  if (location.hash !== target) location.hash = target; else route();
+}
+
+const currentView = () => hashParts().view;
 
 function route() {
-  const view = (location.hash || '#sites').slice(1);
+  const {view, params} = hashParts();
   const known = ['sites', 'services', 'databases', 'mail', 'ftp', 'dumps', 'logs', 'settings'];
   const v = known.includes(view) ? view : 'sites';
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.view === v));
   closeMenu();
-  if (v === 'logs') loadLogList(currentLog); else closeLog();
+  if (v === 'logs') {
+    if (params.get('log')) currentLog = params.get('log');
+    if (params.has('q')) $('#logFilter').value = params.get('q');
+    loadLogList(currentLog);
+  } else closeLog();
   if (v === 'databases' && state) { for (const id in dbCache) delete dbCache[id]; renderDatabases(); }
-  if (v === 'dumps' && state) renderDumps();
+  if (v === 'dumps') {
+    if (params.has('q')) $('#dumpFilter').value = params.get('q');
+    if (params.get('host')) $('#dumpHost').dataset.want = params.get('host');
+    if (state) renderDumps();
+  }
 }
 addEventListener('hashchange', route);
 
