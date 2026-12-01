@@ -404,9 +404,15 @@ kbd {
 .rail { padding: var(--space-2) 0 var(--space-3); position: sticky; top: calc(var(--banner-height) + var(--space-4)); }
 .rail h2 { font-size: 12px; font-weight: 500; color: var(--color-muted); margin: var(--space-3) var(--space-4) var(--space-1); }
 .rail h2:first-child { margin-top: var(--space-2); }
-.rsvc { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-4); }
-.rsvc .t { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; }
-.rsvc .t small { display: block; color: var(--color-muted); font-size: 12px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rsvc { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); min-height: 30px; }
+.rsvc .t { flex: none; font-size: 13px; font-weight: 500; }
+.rsvc small { flex: 1; min-width: 0; color: var(--color-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ract { border: none; background: none; padding: var(--space-1) var(--space-2); margin-right: calc(var(--space-2) * -1); border-radius: var(--radius-sm); font-size: 12px; font-weight: 500; color: var(--color-accent); cursor: pointer; opacity: 0; }
+.ract:hover { background: var(--color-accent-wash); }
+.rsvc:hover .ract, .ract:focus-visible, .ract.need, .ract:disabled { opacity: 1; }
+.ract.need { color: var(--color-danger); }
+@media (hover: none) { .ract { opacity: 1; } }
+.rspare { padding: var(--space-1) var(--space-4); font-size: 12px; color: var(--color-muted); }
 .rail .links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: var(--space-2) var(--space-4) 0; padding-top: var(--space-3); border-top: 1px solid var(--color-rule); font-size: 13px; }
 
 .srow {
@@ -1010,14 +1016,18 @@ function renderRail() {
     ['Mail and FTP', inst.filter(x => x.kind === 'mail' || x.kind === 'ftp')],
   ].filter(g => g[1].length);
   const updates = state.services.filter(x => x.update && !x.upgrading);
-  const rows = (list) => list.map(x => {
-    const need = needed(x), name = shortName(x);
-    const btn = x.running
-      ? `<button class="btn small" aria-label="Stop ${esc(name)}" onclick="svc(this,'${x.id}','stop')">Stop</button>`
-      : `<button class="btn small${need ? ' primary' : ''}" aria-label="Start ${esc(name)}" onclick="svc(this,'${x.id}','start')">Start</button>`;
-    return `<div class="rsvc"><span class="dot ${x.running ? 'ok' : need ? 'error' : ''}"></span>
-      <span class="t">${esc(name)}<small title="${esc(x.detail)}">${esc(railSub(x))}</small></span>${btn}</div>`;
-  }).join('');
+  const idle = (x) => x.kind === 'php' && !x.running && !(x.usedBy || []).length;
+  const rows = (list) => {
+    const spare = list.filter(idle);
+    return list.filter(x => !idle(x)).map(x => {
+      const need = needed(x), name = shortName(x);
+      const btn = x.running
+        ? `<button class="ract" aria-label="Stop ${esc(name)}" onclick="svc(this,'${x.id}','stop')">Stop</button>`
+        : `<button class="ract${need ? ' need' : ''}" aria-label="Start ${esc(name)}" onclick="svc(this,'${x.id}','start')">Start</button>`;
+      return `<div class="rsvc"><span class="dot ${x.running ? 'ok' : need ? 'error' : ''}"></span>
+        <span class="t">${esc(name)}</span><small title="${esc(x.detail)}">${esc(railSub(x))}</small>${btn}</div>`;
+    }).join('') + (spare.length ? `<div class="rspare">Also installed: ${esc(andList(spare.map(shortName)))}</div>` : '');
+  };
   // The link opens the page of the first service with an update.
   const upView = !updates.length ? '' : {database: 'databases', mail: 'mail'}[updates[0].kind] || 'services';
   $('#rail').innerHTML = groups.map(([title, list]) => `<h2>${title}</h2>${rows(list)}`).join('') +
