@@ -137,6 +137,23 @@ func Handler(m *core.Manager) http.Handler {
 		}
 		return nil, s.m.CreateDatabase(r.PathValue("id"), in.Name)
 	}))
+	mux.HandleFunc("DELETE /api/db/{id}/databases/{name}", s.wrap(func(r *http.Request) (any, error) {
+		return nil, s.m.DropDatabase(r.PathValue("id"), r.PathValue("name"))
+	}))
+	mux.HandleFunc("GET /api/db/{id}/databases/{name}/export", func(w http.ResponseWriter, r *http.Request) {
+		id, name := r.PathValue("id"), r.PathValue("name")
+		var buf bytes.Buffer
+		if err := s.m.ExportDatabase(id, name, &buf); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/sql")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-%s.sql"`, name, time.Now().Format("2006-01-02")))
+		w.Write(buf.Bytes())
+	})
+	mux.HandleFunc("POST /api/db/{id}/databases/{name}/import", s.wrap(func(r *http.Request) (any, error) {
+		return nil, s.m.ImportDatabase(r.PathValue("id"), r.PathValue("name"), io.LimitReader(r.Body, 512<<20))
+	}))
 	mux.HandleFunc("POST /api/db/{id}/users", s.wrap(func(r *http.Request) (any, error) {
 		var in struct{ User, Password, Database string }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {

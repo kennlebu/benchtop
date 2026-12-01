@@ -1,8 +1,10 @@
 package core
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -152,6 +154,40 @@ func (s *postgresService) createDatabase(m *Manager, name string) error {
 	}
 	_, err = s.query(m, fmt.Sprintf(`CREATE DATABASE "%s" ENCODING 'UTF8';`, name))
 	return err
+}
+
+func (s *postgresService) dropDatabase(m *Manager, name string) error {
+	_, err := s.query(m, fmt.Sprintf(`DROP DATABASE "%s";`, name))
+	return err
+}
+
+func (s *postgresService) exportDatabase(m *Manager, name string, w io.Writer) error {
+	var stderr bytes.Buffer
+	cmd := exec.Command(s.bin("pg_dump"), "-h", s.socketDir(m), "-p", fmt.Sprint(m.servicePortOrDefault(s)), "-U", "postgres", name)
+	cmd.Stdout = w
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			return err
+		}
+		return errors.New(lastLines(msg, 5))
+	}
+	return nil
+}
+
+func (s *postgresService) importDatabase(m *Manager, name string, r io.Reader) error {
+	cmd := exec.Command(s.bin("psql"), "-h", s.socketDir(m), "-p", fmt.Sprint(m.servicePortOrDefault(s)), "-U", "postgres", "-d", name, "-v", "ON_ERROR_STOP=1")
+	cmd.Stdin = r
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			return err
+		}
+		return errors.New(lastLines(msg, 5))
+	}
+	return nil
 }
 
 func (s *postgresService) createUser(m *Manager, user, password, database string) error {

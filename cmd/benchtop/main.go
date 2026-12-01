@@ -60,6 +60,9 @@ Usage:
   benchtop install SERVICE             Install a service version with Homebrew (mysql-8.0, postgres-18, redis, ...)
   benchtop db list SERVICE             List databases (mysql-8.4, postgres-17)
   benchtop db create SERVICE NAME      Create a database
+  benchtop db drop SERVICE NAME        Drop a database
+  benchtop db export SERVICE DB [FILE] Export a database to SQL (stdout if no file)
+  benchtop db import SERVICE DB FILE   Import a .sql or .sql.gz file into a database
   benchtop db user SERVICE USER [DB]   Create a user (asks for a password)
   benchtop db root-password SERVICE    Tell Benchtop the root password
   benchtop db env SERVICE              Print .env lines for Laravel
@@ -672,6 +675,35 @@ func cmdDB(m *core.Manager, args []string) error {
 			return errors.New("use: benchtop db create SERVICE NAME")
 		}
 		return m.CreateDatabase(id, args[2])
+	case "drop":
+		if len(args) != 3 {
+			return errors.New("use: benchtop db drop SERVICE NAME")
+		}
+		return m.DropDatabase(id, args[2])
+	case "export":
+		if len(args) < 3 || len(args) > 4 {
+			return errors.New("use: benchtop db export SERVICE DB [FILE]")
+		}
+		out := os.Stdout
+		if len(args) == 4 {
+			f, err := os.Create(args[3])
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			out = f
+		}
+		return m.ExportDatabase(id, args[2], out)
+	case "import":
+		if len(args) != 4 {
+			return errors.New("use: benchtop db import SERVICE DB FILE")
+		}
+		f, err := os.Open(args[3])
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		return m.ImportDatabase(id, args[2], f)
 	case "user":
 		if len(args) < 3 || len(args) > 4 {
 			return errors.New("use: benchtop db user SERVICE USER [DATABASE]")

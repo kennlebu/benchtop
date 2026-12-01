@@ -1,8 +1,11 @@
 package core
 
 import (
+	"bufio"
+	"compress/gzip"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 )
@@ -40,6 +43,57 @@ func (m *Manager) CreateDatabase(id, name string) error {
 		return err
 	}
 	return db.createDatabase(m, name)
+}
+
+func (m *Manager) DropDatabase(id, name string) error {
+	if !dbNameRe.MatchString(name) {
+		return errors.New("the database name is not valid")
+	}
+	db, err := m.database(id)
+	if err != nil {
+		return err
+	}
+	return db.dropDatabase(m, name)
+}
+
+func (m *Manager) ExportDatabase(id, name string, w io.Writer) error {
+	if !dbNameRe.MatchString(name) {
+		return errors.New("the database name is not valid")
+	}
+	db, err := m.database(id)
+	if err != nil {
+		return err
+	}
+	return db.exportDatabase(m, name, w)
+}
+
+func maybeGunzip(r io.Reader) (io.Reader, func(), error) {
+	br := bufio.NewReader(r)
+	head, err := br.Peek(2)
+	if err == nil && len(head) == 2 && head[0] == 0x1f && head[1] == 0x8b {
+		gz, err := gzip.NewReader(br)
+		if err != nil {
+			return nil, nil, err
+		}
+		return gz, func() { gz.Close() }, nil
+	}
+	return br, func() {}, nil
+}
+
+func (m *Manager) ImportDatabase(id, name string, r io.Reader) error {
+	if !dbNameRe.MatchString(name) {
+		return errors.New("the database name is not valid")
+	}
+	db, err := m.database(id)
+	if err != nil {
+		return err
+	}
+	src, closeFn, err := maybeGunzip(r)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	return db.importDatabase(m, name, src)
 }
 
 func (m *Manager) CreateDatabaseUser(id, user, password, database string) error {

@@ -1,10 +1,12 @@
 package core
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -20,6 +22,9 @@ type databaseService interface {
 	extraService
 	databases(m *Manager) ([]string, error)
 	createDatabase(m *Manager, name string) error
+	dropDatabase(m *Manager, name string) error
+	exportDatabase(m *Manager, name string, w io.Writer) error
+	importDatabase(m *Manager, name string, r io.Reader) error
 	createUser(m *Manager, user, password, database string) error
 	setRootPassword(m *Manager, password string) error
 	shell(m *Manager) error
@@ -78,6 +83,13 @@ func (s *mysqlService) client() string {
 		return "mariadb"
 	}
 	return "mysql"
+}
+
+func (s *mysqlService) dumpTool() string {
+	if s.maria {
+		return "mariadb-dump"
+	}
+	return "mysqldump"
 }
 func (s *mysqlService) Kind() string    { return "database" }
 func (s *mysqlService) Formula() string { return s.formula }
@@ -291,6 +303,63 @@ func (s *mysqlService) databases(m *Manager) ([]string, error) {
 func (s *mysqlService) createDatabase(m *Manager, name string) error {
 	_, err := s.query(m, "", fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;", name))
 	return err
+}
+
+func (s *mysqlService) dropDatabase(m *Manager, name string) error {
+	_, err := s.query(m, "", fmt.Sprintf("DROP DATABASE `%s`;", name))
+	return err
+}
+
+func (s *mysqlService) writeClientCnf(m *Manager, suffix string) (string, error) {
+	pw, ok := m.loadPassword(s.ID(), s.account(m))
+	if !ok {
+		return "", errors.New("Benchtop does not know the root password. Use \"Set root password\" first")
+	}
+	creds := m.path("tmp", s.ID()+"-"+suffix+".cnf")
+	content := fmt.Sprintf("[client]\nuser=root\npassword=%q\nsocket=%s\n", pw, s.socket(m))
+	if err := os.WriteFile(creds, []byte(content), 0o600); err != nil {
+		return "", err
+	}
+	return creds, nil
+}
+
+func (s *mysqlService) exportDatabase(m *Manager, name string, w io.Writer) error {
+	creds, err := s.writeClientCnf(m, "dump")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(creds)
+	var stderr bytes.Buffer
+	cmd := exec.Command(s.bin(s.dumpTool()), "--defaults-extra-file="+creds, "--single-transaction", "--routines", "--triggers", name)
+	cmd.Stdout = w
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			return err
+		}
+		return errors.New(lastLines(msg, 5))
+	}
+	return nil
+}
+
+func (s *mysqlService) importDatabase(m *Manager, name string, r io.Reader) error {
+	creds, err := s.writeClientCnf(m, "import")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(creds)
+	cmd := exec.Command(s.bin(s.client()), "--defaults-extra-file="+creds, name)
+	cmd.Stdin = r
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			return err
+		}
+		return errors.New(lastLines(msg, 5))
+	}
+	return nil
 }
 
 func (s *mysqlService) createUser(m *Manager, user, password, database string) error {

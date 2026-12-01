@@ -1,6 +1,9 @@
 package core
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -603,6 +606,34 @@ func TestConnectionURL(t *testing.T) {
 		t.Fatalf("unexpected postgres url: %s", got)
 	}
 }
+
+func TestMaybeGunzip(t *testing.T) {
+	plain := "SELECT 1;\n"
+	r, closeFn, err := maybeGunzip(strings.NewReader(plain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(r)
+	closeFn()
+	if string(got) != plain {
+		t.Fatalf("plain mismatch: %q", got)
+	}
+
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	gw.Write([]byte(plain))
+	gw.Close()
+	r, closeFn, err = maybeGunzip(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ = io.ReadAll(r)
+	closeFn()
+	if string(got) != plain {
+		t.Fatalf("gzip mismatch: %q", got)
+	}
+}
+
 
 
 

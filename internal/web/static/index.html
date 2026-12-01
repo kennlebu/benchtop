@@ -262,6 +262,7 @@ pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: c
     <section class="view" id="view-databases">
       <div class="view-head"><h1>Databases</h1><span class="updates" id="databasesUpdates"></span></div>
       <div id="databases"></div>
+      <input type="file" id="sqlFile" accept=".sql,.gz,application/gzip,text/plain" hidden onchange="runImportSQL(this)">
     </section>
 
     <section class="view" id="view-mail">
@@ -1067,8 +1068,8 @@ function renderDatabases() {
   const rows = list.filter(s => s.installed || s.installing || s.installError).map(s => srow({
     dot: s.running ? 'ok' : '', name: esc(s.installed ? s.name : cardName(s)), ver: esc(s.version || ''), detail: dbDetail(s),
     actions: (!s.installed ? (s.installError ? `<button class="btn small" onclick="installNew('${s.id}')">Try again</button>` : '')
-      : s.running ? `<button class="btn small" onclick="svc(this,'${s.id}','stop')">Stop</button>`
-      : `<button class="btn small" onclick="svc(this,'${s.id}','start')">Start</button>`) + (s.installed ? moreBtn(s, 'extraMenu') : ''),
+      : (s.running ? `<button class="btn small" onclick="svc(this,'${s.id}','stop')">Stop</button>`
+      : `<button class="btn small" onclick="svc(this,'${s.id}','start')">Start</button>`) + `<button class="btn small hide-sm" onclick="copyEnv(this,'${s.id}')">Copy .env</button>`) + (s.installed ? moreBtn(s, 'extraMenu') : ''),
   }));
   const missing = list.filter(s => !s.installed && !s.installing && !s.installError);
   $('#databasesUpdates').innerHTML = updatesLine(list);
@@ -1111,6 +1112,9 @@ function extraMenu(ev, id) {
   if (isDB(s) && s.running) {
     items.push(['Open in ' + dbAppName(), () => openDBApp(id)]);
     items.push(['New database', () => newDatabase(id)]);
+    items.push(['Import .sql…', () => importSQL(id)]);
+    items.push(['Export .sql…', () => exportSQL(id)]);
+    items.push(['Drop database…', () => dropDatabase(id), 'danger-text']);
   }
   items.push(['Copy .env lines', () => copyEnv(null, id)], null);
   if (isDB(s)) {
@@ -1195,6 +1199,55 @@ async function newDatabase(id) {
   const v = await ask('New database', [{name: 'name', label: 'Name', pattern: '[A-Za-z0-9_]+', hint: 'Letters, numbers and underscores.'}], {submit: 'Create'});
   if (!v) return;
   busy(null, async () => { await api('POST', `/api/db/${id}/databases`, {name: v.name}); toast('Created database ' + v.name); loadDatabases(id, true); });
+}
+
+let sqlImportTarget = null;
+async function importSQL(id) {
+  const dbs = (dbCache[id] && dbCache[id].list) || [];
+  if (!dbs.length) { toast('Create a database first.', 'warn'); return; }
+  const v = await ask('Import .sql', [{name: 'database', label: 'Database', options: dbs.map(d => ({value: d, label: d}))}],
+    {note: 'Choose a .sql or .sql.gz file to import into this database.', submit: 'Choose file…'});
+  if (!v) return;
+  sqlImportTarget = {id, database: v.database};
+  $('#sqlFile').click();
+}
+
+function runImportSQL(input) {
+  const file = input.files[0];
+  input.value = '';
+  const target = sqlImportTarget;
+  sqlImportTarget = null;
+  if (!file || !target) return;
+  toast(`Importing ${file.name} into ${target.database}…`);
+  busy(null, async () => {
+    const res = await fetch(`/api/db/${encodeURIComponent(target.id)}/databases/${encodeURIComponent(target.database)}/import`, {
+      method: 'POST', headers: {'X-Benchtop': '1'}, body: file,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Import failed');
+    toast(`Imported ${file.name} into ${target.database}`);
+  });
+}
+
+async function exportSQL(id) {
+  const dbs = (dbCache[id] && dbCache[id].list) || [];
+  if (!dbs.length) { toast('No databases to export.', 'warn'); return; }
+  const v = await ask('Export .sql', [{name: 'database', label: 'Database', options: dbs.map(d => ({value: d, label: d}))}], {submit: 'Download'});
+  if (!v) return;
+  location.href = `/api/db/${encodeURIComponent(id)}/databases/${encodeURIComponent(v.database)}/export`;
+}
+
+async function dropDatabase(id) {
+  const dbs = (dbCache[id] && dbCache[id].list) || [];
+  if (!dbs.length) { toast('No databases to drop.', 'warn'); return; }
+  const v = await ask('Drop database', [{name: 'database', label: 'Database', options: dbs.map(d => ({value: d, label: d}))}],
+    {note: 'This deletes all tables and data in the selected database.', submit: 'Drop', danger: true});
+  if (!v) return;
+  busy(null, async () => {
+    await api('DELETE', `/api/db/${encodeURIComponent(id)}/databases/${encodeURIComponent(v.database)}`);
+    toast('Dropped database ' + v.database);
+    loadDatabases(id, true);
+  });
 }
 
 async function newDBUser(id) {
