@@ -555,3 +555,38 @@ func TestProxySite(t *testing.T) {
 	}
 }
 
+func TestShims(t *testing.T) {
+	m, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := m.ShimsStatus(); st.Installed {
+		t.Fatal("shims should not be installed initially")
+	}
+	st, err := m.InstallShims()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Installed {
+		t.Fatal("expected shims to be installed")
+	}
+	for _, tool := range shimTools {
+		p := filepath.Join(m.ShimsDir(), tool)
+		if !isBenchtopShim(p) {
+			t.Fatalf("missing or invalid shim for %s", tool)
+		}
+	}
+	t.Setenv("PATH", m.ShimsDir())
+	if _, err := lookPathNonShim("node"); err == nil {
+		t.Fatal("lookPathNonShim should skip benchtop shims")
+	}
+	st, err = m.RemoveShims()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Installed {
+		t.Fatal("shims should be removed")
+	}
+}
+
+

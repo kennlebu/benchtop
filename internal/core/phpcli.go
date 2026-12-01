@@ -65,7 +65,10 @@ func (m *Manager) PHPCommand(dir, tool string, args []string) (*exec.Cmd, error)
 	case "php":
 		return exec.Command(php, args...), nil
 	case "composer":
-		composer := findBinary("", "/opt/homebrew/bin/composer", "/usr/local/bin/composer", "composer")
+		composer := findBinary("", "/opt/homebrew/bin/composer", "/usr/local/bin/composer")
+		if composer == "" {
+			composer, _ = lookPathNonShim("composer")
+		}
 		if composer == "" {
 			return nil, fmt.Errorf("composer is not installed. Run: brew install composer")
 		}

@@ -325,6 +325,12 @@ pre.log { background: var(--code); border-radius: 10px; padding: 12px; height: c
       </div>
 
       <div class="section">
+        <h2>Command-line shims</h2>
+        <p>Run plain <code>php</code>, <code>composer</code>, <code>node</code>, <code>npm</code> and <code>npx</code> in any terminal and Benchtop picks the version for the current project folder.</p>
+        <div id="shimsBox"></div>
+      </div>
+
+      <div class="section">
         <h2>Data folder</h2>
         <p id="homePath"></p>
         <button class="btn" onclick="openPath('finder', state.home)">Show in Finder</button>
@@ -1431,6 +1437,24 @@ function renderSettings() {
     $('#httpPort').value = s.httpPort; $('#httpsPort').value = s.httpsPort; $('#ftpPort').value = s.ftpPort;
   }
   $('#homePath').textContent = state.home;
+  renderShims();
+}
+
+function renderShims() {
+  const sh = state.shims;
+  if (!sh) return;
+  if (!sh.installed) {
+    $('#shimsBox').innerHTML = `<button class="btn" onclick="busy(this, () => api('POST', '/api/shims').then(() => toast('Shims installed')))">Install shims</button>`;
+    return;
+  }
+  const pathNote = sh.inPath
+    ? `<p style="margin:0 0 10px">Shims are installed in <span class="mono">${esc(tilde(sh.dir))}</span> and active in PATH.</p>`
+    : `<p style="margin:0 0 6px">Add this line to <code>~/.zshrc</code>, then open a new terminal:</p>
+       <pre class="log" style="height:auto;min-height:0;margin-bottom:10px">${esc(sh.export)}</pre>`;
+  $('#shimsBox').innerHTML = pathNote + `<div class="tools">
+    ${sh.inPath ? '' : `<button class="btn" onclick="copyText(${esc(JSON.stringify(sh.export))}, 'PATH line copied')">Copy PATH line</button>`}
+    <button class="btn" onclick="busy(this, () => api('DELETE', '/api/shims').then(() => toast('Shims removed')))">Remove shims</button>
+  </div>`;
 }
 ['httpPort', 'httpsPort', 'ftpPort'].forEach(id => document.getElementById(id).addEventListener('input', () => settingsDirty = true));
 

@@ -47,6 +47,7 @@ Usage:
   benchtop php [ARGS]                  Run the PHP of the site in this folder
   benchtop composer [ARGS]             Run Composer with that PHP
   benchtop node|npm|npx [ARGS]         Run Node with the version from .nvmrc or package.json
+  benchtop shims [install|remove|path] Manage PATH shims for php, composer, node, npm and npx
   benchtop which                       Show which PHP and Node these commands use here
   benchtop ext list VERSION            List PECL extensions (for example: ext list 8.2)
   benchtop ext install VERSION NAME    Install an extension with PECL (xdebug, redis, ...)
@@ -205,6 +206,8 @@ func run(args []string) error {
 		return nil
 	case "ext":
 		return cmdExt(m, rest)
+	case "shims":
+		return cmdShims(m, rest)
 	case "ftp":
 		return cmdFTP(m, rest)
 	case "install":
@@ -510,6 +513,50 @@ func cmdFTP(m *core.Manager, args []string) error {
 		return m.DeleteFTPUser(args[1])
 	}
 	return fmt.Errorf("unknown ftp command %q", args[0])
+}
+
+func cmdShims(m *core.Manager, args []string) error {
+	sub := "status"
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	switch sub {
+	case "status":
+		st := m.ShimsStatus()
+		if !st.Installed {
+			fmt.Println("Shims are not installed. Run: benchtop shims install")
+			return nil
+		}
+		fmt.Printf("Shims: %s (%s)\n", st.Dir, strings.Join(st.Tools, ", "))
+		if st.InPath {
+			fmt.Println("In PATH: yes")
+		} else {
+			fmt.Println("In PATH: no. Add this line to ~/.zshrc:")
+			fmt.Println(" ", st.Export)
+		}
+		return nil
+	case "install":
+		st, err := m.InstallShims()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Installed shims in %s (%s)\n", st.Dir, strings.Join(st.Tools, ", "))
+		if !st.InPath {
+			fmt.Println("Add this line to ~/.zshrc, then open a new terminal:")
+			fmt.Println(" ", st.Export)
+		}
+		return nil
+	case "remove", "uninstall":
+		if _, err := m.RemoveShims(); err != nil {
+			return err
+		}
+		fmt.Println("Removed shims.")
+		return nil
+	case "path":
+		fmt.Println(m.ShimsDir())
+		return nil
+	}
+	return fmt.Errorf("use: benchtop shims [install|remove|path]")
 }
 
 func cmdLogs(m *core.Manager, args []string) error {

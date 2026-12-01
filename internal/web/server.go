@@ -54,6 +54,8 @@ func Handler(m *core.Manager) http.Handler {
 	mux.HandleFunc("POST /api/parked", s.wrap(func(r *http.Request) (any, error) { return s.parked(r, true) }))
 	mux.HandleFunc("DELETE /api/parked", s.wrap(func(r *http.Request) (any, error) { return s.parked(r, false) }))
 	mux.HandleFunc("POST /api/hosts/sync", s.wrap(func(r *http.Request) (any, error) { return nil, s.m.SyncHosts() }))
+	mux.HandleFunc("POST /api/shims", s.wrap(func(r *http.Request) (any, error) { return s.m.InstallShims() }))
+	mux.HandleFunc("DELETE /api/shims", s.wrap(func(r *http.Request) (any, error) { return s.m.RemoveShims() }))
 	mux.HandleFunc("POST /api/updates/check", s.wrap(func(r *http.Request) (any, error) {
 		if err := s.m.RefreshCatalog(0); err != nil {
 			return nil, err
@@ -335,6 +337,7 @@ func (s *server) state() map[string]any {
 		"shares":         s.m.Shares(),
 		"cloudflared":    s.m.CloudflaredState(),
 		"dumps":          s.m.DumpsState(),
+		"shims":          s.m.ShimsStatus(),
 	}
 }
 

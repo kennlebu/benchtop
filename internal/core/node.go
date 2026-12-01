@@ -143,7 +143,7 @@ func NodeForDir(dir string) (NodeVersion, string, error) {
 			break
 		}
 	}
-	if path, err := exec.LookPath("node"); err == nil {
+	if path, err := lookPathNonShim("node"); err == nil {
 		bin := filepath.Dir(path)
 		for _, v := range installed {
 			if v.Bin == bin {
