@@ -1089,7 +1089,7 @@ function toggleSiteHTTPS(id) {
   const e = state.sites.find(x => x.site.id === id), s = e.site;
   busy(null, async () => {
     const r = await api('POST', '/api/sites', {...s, https: !s.https});
-    toast(`${r.site.domains[0]} is now on ${r.site.https ? 'HTTPS' : 'HTTP'}`);
+    toast(`${r.site.domains[0]} is now on ${r.site.https ? 'HTTPS' : 'HTTP'}`, '', [['Undo', () => busy(null, () => api('POST', '/api/sites', {...r.site, https: s.https}))]]);
     warnings(r.warnings);
   });
 }
@@ -1126,7 +1126,7 @@ function renderSites() {
       <div class="item-main">
         <span class="dot ${siteDot(e)}"></span>
         <div class="item-title" title="${esc(s.proxy || s.root)}">
-          <div class="name"><a href="${esc(e.url)}" target="_blank">${esc(s.domains[0])}</a>${s.https ? ` <button class="badge" title="Turn off HTTPS" onclick="toggleSiteHTTPS('${esc(s.id)}')">HTTPS</button>` : ''}${s.subdomains && !s.parked ? ` <span class="badge" title="*.${esc(s.domains[0])} goes to this site too">Subdomains</span>` : ''}${s.domains.length > 1 ? ` <span class="badge" title="${esc(s.domains.slice(1).join(', '))}">+${s.domains.length - 1}</span>` : ''}</div>
+          <div class="name"><a href="${esc(e.url)}" target="_blank">${esc(s.domains[0])}</a>${s.https ? ` <span class="badge" title="Served over HTTPS. Turn it off from the More menu.">HTTPS</span>` : ''}${s.subdomains && !s.parked ? ` <span class="badge" title="*.${esc(s.domains[0])} goes to this site too">Subdomains</span>` : ''}${s.domains.length > 1 ? ` <span class="badge" title="${esc(s.domains.slice(1).join(', '))}">+${s.domains.length - 1}</span>` : ''}</div>
           ${(e.hints || []).length
             ? e.hints.map((h, i) => `<div class="problem ${h.level}">${esc(h.message)}${h.fix ? `<button class="link" onclick="applyFix(this, '${esc(s.id)}', ${i})">${esc(h.fix.label)}</button>` : ''}</div>`).join('')
             : `<div class="sub">${esc(sub)}</div>`}
@@ -1676,7 +1676,7 @@ function ask(title, fields, {note = '', submit = 'OK', danger = false} = {}) {
   $('#askFields').innerHTML = fields.map((f, i) => `
     <label class="field" for="ask${i}">${esc(f.label)}</label>
     ${f.options
-      ? `<select id="ask${i}" name="${f.name}">${f.options.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select>`
+      ? `<select id="ask${i}" name="${f.name}"${f.required ? ' required' : ''}>${f.options.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select>`
       : `<input id="ask${i}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value || '')}" ${f.required === false ? '' : 'required'} ${f.pattern ? `pattern="${f.pattern}"` : ''} autocomplete="off">`}
     ${f.hint ? `<div class="note">${esc(f.hint)}</div>` : ''}`).join('');
   $('#askDlg').showModal();
@@ -1742,9 +1742,12 @@ async function exportSQL(id) {
 async function dropDatabase(id) {
   const dbs = (dbCache[id] && dbCache[id].list) || [];
   if (!dbs.length) { toast('No databases to drop.', 'warn'); return; }
-  const v = await ask('Drop database', [{name: 'database', label: 'Database', options: dbs.map(d => ({value: d, label: d}))}],
-    {note: 'This deletes all tables and data in the selected database.', submit: 'Drop', danger: true});
+  const v = await ask('Drop database', [
+    {name: 'database', label: 'Database', required: true, options: [{value: '', label: 'Choose a database'}, ...dbs.map(d => ({value: d, label: d}))]},
+    {name: 'confirm', label: 'Type the database name to confirm'},
+  ], {note: 'This deletes all tables and data in the database. Export it first if you may need it.', submit: 'Drop', danger: true});
   if (!v) return;
+  if (v.confirm !== v.database) { toast(`The name you typed does not match ${v.database}, so nothing was dropped.`, 'warn'); return; }
   busy(null, async () => {
     await api('DELETE', `/api/db/${encodeURIComponent(id)}/databases/${encodeURIComponent(v.database)}`);
     toast('Dropped database ' + v.database);
@@ -1988,7 +1991,9 @@ function setDumps(input) {
   busy(input, async () => { await api('PUT', '/api/dumps', {on}); toast(on ? 'Dumps are on' : 'Dumps are off. dump() shows in the page again.'); });
 }
 
-function clearDumps() {
+async function clearDumps() {
+  if (!dumpList.length) return;
+  if (!await confirmAction('Clear dumps', `Remove all ${dumpList.length} ${plural(dumpList.length, 'dump', 'dumps')}? This cannot be undone.`, {submit: 'Clear', danger: true})) return;
   busy(null, async () => { await api('DELETE', '/api/dumps'); dumpList = []; dumpsLast = 0; renderDumps(); });
 }
 
